@@ -64,7 +64,7 @@ Al completar este proyecto, habrás aprendido:
 1. **Mnemonic BIP-39**: Generar/importar frase de recuperación de 12 palabras
 2. **Carga Sin Contraseña**: Acceso directo con la frase (para desarrollo)
 3. **Provider window.codecrypto**: Inyectar proveedor Ethereum en todas las páginas web
-4. **Solo Ethers.js**: Usar únicamente la librería ethers.js v6 (sin viem, sin @scure/bip39)
+4. **Solo Ethers.js**: Usar únicamente la librería ethers.js v6 (sin viem, sin @scure/bip39, sin fetch, axios)
 5. **React + TypeScript**: Interfaz de usuario con React 19 y TypeScript
 6. **RPC por Defecto**: Conectar a localhost:8545 (Hardhat) con chainId 0x7a69 (31337)
 
@@ -119,38 +119,43 @@ Al completar este proyecto, habrás aprendido:
 
 ---
 
-## 🏗️ ARQUITECTURA DEL SISTEMA
+## 🏗️ ARQUITECTURA DEL SISTEMA ⭐ ACTUALIZADO
 
 ### Componentes Principales
 
 ```
-┌─────────────────────────────────────────────────────┐
-│                    CHROME EXTENSION                  │
-├─────────────────────────────────────────────────────┤
-│                                                      │
-│  ┌────────────────┐      ┌────────────────┐        │
-│  │  index.html    │      │notification.html│       │
-│  │  (Popup)       │      │ (Confirmación) │       │
-│  │                │      │                │        │
-│  │ - App.tsx      │      │ - Notification │        │
-│  │ - Gestión      │      │ - Solo firma   │        │
-│  │ - Balance      │      │ - Auto-cierra  │        │
-│  │ - Logs         │      │                │        │
-│  │ - Cuentas      │      │                │        │
-│  └────────┬───────┘      └────────┬───────┘        │
-│           │                       │                 │
-│           └───────┬───────────────┘                 │
-│                   │                                 │
-│           ┌───────▼────────┐                        │
-│           │  background.js  │                       │
-│           │ (Service Worker)│                       │
-│           │                 │                       │
-│           │ - RPC Handler   │                       │
-│           │ - Queue         │                       │
-│           │ - Coordinación  │                       │
-│           └───────┬─────────┘                       │
-│                   │                                 │
-└───────────────────┼─────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│                    CHROME EXTENSION                          │
+├─────────────────────────────────────────────────────────────┤
+│                                                              │
+│  ┌────────────────┐      ┌────────────────┐                │
+│  │  index.html    │      │notification.html│               │
+│  │  (Popup)       │      │ (Confirmación) │                │
+│  │                │      │                │                 │
+│  │ - App.tsx      │      │ - Notification │                │
+│  │ - Solo UI      │      │ - Solo UI      │ ⭐ NO firman   │
+│  │ - Mensajes RPC │      │ - Aprueba/     │                │
+│  │ - Balance      │      │   Rechaza      │                │
+│  │ - Logs         │      │                │                 │
+│  └────────┬───────┘      └────────┬───────┘                │
+│           │                       │                          │
+│           │   chrome.runtime.sendMessage                    │
+│           └───────┬───────────────┘                          │
+│                   │                                          │
+│           ┌───────▼────────────────────┐                    │
+│           │  background.ts              │ ⭐ FIRMA CON ETHERS│
+│           │  (Service Worker)           │                    │
+│           │                             │                    │
+│           │ - import { ethers }         │                    │
+│           │ - RPC Handler               │                    │
+│           │ - wallet_deriveAccounts     │                    │
+│           │ - Firma transacciones       │                    │
+│           │ - Firma EIP-712             │                    │
+│           │ - Queue de solicitudes      │                    │
+│           │ - Bundled localmente        │                    │
+│           └───────┬─────────────────────┘                    │
+│                   │                                          │
+└───────────────────┼──────────────────────────────────────────┘
                     │
             ┌───────▼────────┐
             │ chrome.storage  │
@@ -161,6 +166,22 @@ Al completar este proyecto, habrás aprendido:
             │ - current_acc   │
             │ - chain_id      │
             └────────────────┘
+```
+
+### Flujo de Datos: Quién Usa Ethers
+
+```
+┌─────────────┐                    ┌──────────────────┐
+│   Popup     │ ──mensajes RPC──> │  background.ts   │
+│  (App.tsx)  │ <─ respuestas ─── │ (service worker) │
+└─────────────┘                    └──────────────────┘
+     ↑                                       ↑
+     │                                       │
+     └─── NO usa ethers                     └─── USA ethers
+          Solo UI                                 - Deriva cuentas
+          Delega todo                             - Obtiene balances
+                                                  - Firma transacciones
+                                                  - Firma EIP-712
 ```
 
 ### Inyección en Páginas Web
@@ -199,50 +220,53 @@ Al completar este proyecto, habrás aprendido:
 
 ## 📁 ESTRUCTURA DE ARCHIVOS
 
-### Directorio Raíz
+### Directorio Raíz (TODO en TypeScript ⭐ ACTUALIZADO)
 
 ```
 71_wallet_chrome_extension/
 │
-├── src/                          # Código fuente React
+├── src/                          # TODO el código fuente en TypeScript
 │   ├── App.tsx                   # Componente principal del popup
 │   ├── App.css                   # Estilos del popup
 │   ├── main.tsx                  # Entry point del popup
-│   ├── Connect.tsx               # Componente de conexión ⭐ NUEVO
-│   ├── connect-main.tsx          # Entry point de conexión ⭐ NUEVO
+│   ├── Connect.tsx               # Componente de conexión
+│   ├── connect-main.tsx          # Entry point de conexión
 │   ├── Notification.tsx          # Componente de confirmación
-│   └── notification-main.tsx     # Entry point de confirmación
+│   ├── notification-main.tsx     # Entry point de confirmación
+│   ├── background.ts             # Service worker (TypeScript) ⭐ NUEVO
+│   ├── content-script.ts         # Content script (TypeScript) ⭐ NUEVO
+│   ├── inject.ts                 # Inject script (TypeScript) ⭐ NUEVO
+│   └── manifest.ts               # Manifest (TypeScript) ⭐ NUEVO
 │
-├── public/                       # Archivos de la extensión
-│   ├── manifest.json             # Configuración de la extensión
-│   ├── background.js             # Service worker
-│   ├── content-script.js         # Script inyectado en páginas
-│   └── inject.js                 # Crea window.codecrypto
+├── public/                       # Solo recursos estáticos
+│   └── vite.svg                  # Ícono de la extensión
 │
 ├── index.html                    # HTML del popup
-├── connect.html                  # HTML de conexión ⭐ NUEVO
+├── connect.html                  # HTML de conexión
 ├── notification.html             # HTML de confirmación
 ├── test.html                     # Aplicación de prueba
 ├── package.json                  # Dependencias
-├── vite.config.ts                # Configuración de Vite
+├── vite.config.ts                # Configuración de Vite + Plugin
 └── tsconfig.json                 # Configuración TypeScript
 ```
 
-### Archivos Generados (dist/)
+### Archivos Generados (dist/) - Auto-generados desde TypeScript ⭐
 
 ```
 dist/
 ├── index.html                    # Popup compilado
-├── connect.html                  # Conexión compilada (NUEVO)
+├── connect.html                  # Conexión compilada
 ├── notification.html             # Confirmación compilada
-├── manifest.json                 # Copiado desde public/
-├── background.js                 # Copiado desde public/
-├── content-script.js             # Copiado desde public/
-├── inject.js                     # Copiado desde public/
+├── manifest.json                 # ✨ Generado desde src/manifest.ts
+├── background.js                 # ✨ Compilado desde src/background.ts (con ethers)
+├── content-script.js             # ✨ Compilado desde src/content-script.ts
+├── inject.js                     # ✨ Compilado desde src/inject.ts
 └── assets/
-    ├── hdwallet-*.js             # Bundle del popup (~460 KB)
-    ├── connect-*.js              # Bundle de conexión (5.1 KB) (NUEVO)
+    ├── hdwallet-*.js             # Bundle de ethers HDWallet (~66 KB)
+    ├── provider-jsonrpc-*.js     # Bundle de ethers JsonRpcProvider (~258 KB)
+    ├── connect-*.js              # Bundle de conexión (5.1 KB)
     ├── notification-*.js         # Bundle de confirmación (5.8 KB)
+    ├── App-*.js                  # Bundle del popup (194 KB)
     └── *.css                     # Estilos compilados
 ```
 
@@ -250,24 +274,24 @@ dist/
 
 ## 🔧 COMPONENTES DETALLADOS
 
-### 1. App.tsx (Popup Principal - 1,236 líneas)
+### 1. App.tsx (Popup Principal - 654 líneas) ⭐ ACTUALIZADO
 
 **Responsabilidades:**
-- Gestión de la wallet (crear, cargar, derivar cuentas)
-- Mostrar balance de cuentas
+- UI de gestión de la wallet (NO hace operaciones crypto directamente)
+- Mostrar balance de cuentas (obtiene datos del background)
 - Cambio de cuenta activa
 - Cambio de red (chainId)
-- Transferencias entre cuentas
+- Transferencias entre cuentas (vía background script)
 - Logs en tiempo real
 - Reset de wallet
 - Persistencia en storage
+- **Comunicación con background script vía chrome.runtime.sendMessage**
 
 **Estado Principal:**
 ```typescript
 const [mnemonic, setMnemonic] = useState('')
-const [wallet, setWallet] = useState<HDNodeWallet | null>(null)
-const [allWallets, setAllWallets] = useState<HDNodeWallet[]>([])
-const [accounts, setAccounts] = useState<string[]>([])
+const [isWalletLoaded, setIsWalletLoaded] = useState(false) // ✨ No guarda wallets ethers
+const [accounts, setAccounts] = useState<string[]>([])      // Solo direcciones
 const [currentAccountIndex, setCurrentAccountIndex] = useState(0)
 const [balance, setBalance] = useState('0')
 const [chainId, setChainId] = useState('0x7a69')
@@ -276,23 +300,44 @@ const [isLoading, setIsLoading] = useState(true)
 ```
 
 **Funciones Clave:**
-- `handleLoadWallet()`: Deriva 5 cuentas HD desde el mnemonic
+- `sendRPCToBackground()`: Helper para enviar mensajes al background ⭐ NUEVO
+- `handleLoadWallet()`: Solicita al background derivar cuentas HD ⭐ ACTUALIZADO
 - `changeAccount()`: Cambia cuenta activa y notifica a dApps
 - `changeChain()`: Cambia red y notifica a dApps
-- `handleTransfer()`: Transfiere ETH entre cuentas
+- `handleTransfer()`: Solicita al background enviar transacción ⭐ ACTUALIZADO
 - `resetWallet()`: Limpia storage y estado
-- `injectProvider()`: Crea window.codecrypto (solo en desarrollo)
+- `updateBalance()`: Obtiene balance vía background script ⭐ ACTUALIZADO
 
-**Derivación HD (BIP-44):**
+**Comunicación con Background (NUEVO):**
 ```typescript
-for (let i = 0; i < 5; i++) {
-  const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonic)
-  const path = `m/44'/60'/0'/0/${i}`
-  const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path)
-  
-  derivedAccounts.push(wallet.address)
-  derivedWallets.push(wallet)
+// Helper para enviar RPC al background
+async function sendRPCToBackground(method: string, params?: unknown[]): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(
+      { type: 'CODECRYPTO_RPC', method, params: params || [] },
+      (response: { result?: unknown; error?: string }) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message))
+          return
+        }
+        if (response.error) {
+          reject(new Error(response.error))
+          return
+        }
+        resolve(response.result)
+      }
+    )
+  })
 }
+
+// Derivar cuentas (delega al background)
+const derivedAccounts = await sendRPCToBackground('wallet_deriveAccounts', [mnemonic, 5])
+
+// Obtener balance (delega al background)
+const balanceHex = await sendRPCToBackground('eth_getBalance', [address, 'latest'])
+
+// Enviar transacción (delega al background)
+const txHash = await sendRPCToBackground('eth_sendTransaction', [tx])
 ```
 
 **Persistencia:**
@@ -315,16 +360,16 @@ chrome.storage.local.get([...], (result) => {
 
 ---
 
-### 2. Notification.tsx (Página de Confirmación - 297 líneas)
+### 2. Notification.tsx (Página de Confirmación - 297 líneas) ⭐ ACTUALIZADO
 
 **Responsabilidades:**
 - Mostrar detalles de transacción o mensaje a firmar
 - Obtener datos desde chrome.storage
-- Derivar wallet temporalmente para firmar
+- **Solo aprueba/rechaza (NO firma)** ⭐ CAMBIO IMPORTANTE
 - Enviar respuesta al background
 - Cerrar automáticamente
 
-**Flujo:**
+**Flujo (Actualizado):**
 ```typescript
 useEffect(() => {
   // 1. Leer solicitud pendiente desde storage
@@ -335,27 +380,36 @@ useEffect(() => {
 }, [])
 
 const handleApprove = async () => {
-  // 3. Obtener mnemonic desde storage
-  const { codecrypto_mnemonic, codecrypto_current_account } = await chrome.storage.local.get(...)
-  
-  // 4. Derivar wallet
-  const wallet = HDNodeWallet.fromMnemonic(mnemonic, path)
-  
-  // 5. Firmar transacción
-  const txResponse = await wallet.connect(provider).sendTransaction(tx)
-  
-  // 6. Enviar resultado al background
+  // 3. Solo enviar aprobación al background (sin firmar)
   chrome.runtime.sendMessage({
     type: 'SIGN_RESPONSE',
     success: true,
-    result: txResponse.hash,
     approvalId: data.approvalId
   })
   
-  // 7. Cerrar ventana
+  // 4. Cerrar ventana
+  window.close()
+  
+  // NOTA: El background script se encarga de firmar después
+}
+
+const handleReject = () => {
+  // Enviar rechazo al background
+  chrome.runtime.sendMessage({
+    type: 'SIGN_RESPONSE',
+    success: false,
+    error: 'User rejected',
+    approvalId: data.approvalId
+  })
+  
   window.close()
 }
 ```
+
+**Cambio Clave:**
+- ❌ Antes: notification.html firmaba con ethers
+- ✅ Ahora: notification.html solo aprueba/rechaza
+- ✅ background.js firma después de la aprobación
 
 **UI:**
 - Header con gradiente
@@ -435,16 +489,19 @@ const handleConnect = async () => {
 
 ---
 
-### 4. background.js (Service Worker - 520 líneas)
+### 4. background.ts (Service Worker - 659 líneas) ⭐ ACTUALIZADO
 
 **Responsabilidades:**
-- Recibir solicitudes RPC desde content scripts
-- Manejar métodos: eth_requestAccounts, eth_accounts, eth_chainId, eth_getBalance, eth_sendTransaction, eth_signTypedData_v4, wallet_switchEthereumChain
-- Coordinar solicitudes de firma (NO firma directamente)
-- Abrir connect.html para selección de cuenta ⭐ NUEVO
+- Recibir solicitudes RPC desde content scripts y popup
+- Manejar métodos: wallet_deriveAccounts, eth_requestAccounts, eth_accounts, eth_chainId, eth_getBalance, eth_sendTransaction, eth_signTypedData_v4, wallet_switchEthereumChain
+- **Derivar cuentas HD usando ethers** ⭐ NUEVO
+- **Firmar transacciones con ethers después de aprobación** ⭐ NUEVO
+- **Firmar mensajes EIP-712 con ethers después de aprobación** ⭐ NUEVO
+- Abrir connect.html para selección de cuenta
 - Abrir notification.html para confirmaciones de firmas
 - Gestionar queue de solicitudes pendientes (firmas y conexiones)
 - Emitir eventos a todas las pestañas
+- **Incluye ethers.js bundled (no CDN)** ⭐ NUEVO
 
 **Estructura:**
 ```javascript
@@ -481,10 +538,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 **Métodos Implementados:**
 
-1. **eth_requestAccounts**: Abre connect.html para que usuario seleccione cuenta ⭐ ACTUALIZADO
-   ```javascript
-   // Ya NO devuelve automáticamente
-   // Abre ventana de selección
+1. **wallet_deriveAccounts**: Deriva cuentas HD desde mnemonic ⭐ NUEVO
+   ```typescript
+   // Validar mnemonic (ethers v6)
+   const isValid = ethers.Mnemonic.isValidMnemonic(mnemonicPhrase)
+   if (!isValid) throw new Error('Invalid mnemonic phrase')
+   
+   // Crear objeto Mnemonic
+   const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonicPhrase)
+   
+   // Derivar N cuentas usando HDNodeWallet
+   const derivedAccounts: string[] = []
+   for (let i = 0; i < numAccounts; i++) {
+     const path = `m/44'/60'/0'/0/${i}`
+     const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path)
+     derivedAccounts.push(wallet.address)
+   }
+   
+   return derivedAccounts
+   ```
+
+2. **eth_requestAccounts**: Abre connect.html para que usuario seleccione cuenta
+   ```typescript
    const origin = sender.tab?.url || 'unknown'
    const connectResult = await requestUserConnection(origin, accounts, currentAccountIndex)
    
@@ -495,49 +570,70 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
    return [connectResult.account]  // Cuenta elegida por usuario
    ```
 
-2. **eth_chainId**: Devuelve chainId actual
-   ```javascript
+3. **eth_chainId**: Devuelve chainId actual
+   ```typescript
    return storage.codecrypto_chain_id  // "0x7a69" o "0xaa36a7"
    ```
 
-3. **eth_getBalance**: Consulta balance vía RPC
-   ```javascript
-   const rpcUrl = chainId === '0x7a69' ? 'http://localhost:8545' : 'https://rpc.sepolia.org'
-   const response = await fetch(rpcUrl, {
-     method: 'POST',
-     body: JSON.stringify({
-       jsonrpc: '2.0',
-       method: 'eth_getBalance',
-       params: [address, 'latest']
-     })
-   })
-   return response.result
+4. **eth_getBalance**: Obtiene balance usando ethers ⭐ ACTUALIZADO
+   ```typescript
+   const rpcUrl = chainId === '0x7a69' 
+     ? 'http://localhost:8545' 
+     : 'https://rpc.sepolia.org'
+   
+   const provider = new ethers.JsonRpcProvider(rpcUrl)
+   const balance = await provider.getBalance(address)
+   const balanceHex = '0x' + balance.toString(16)
+   
+   return balanceHex
    ```
 
-4. **eth_sendTransaction / eth_signTypedData_v4**: Delega a notification.html
-   ```javascript
-   // Guardar solicitud en storage
-   await chrome.storage.local.set({
-     codecrypto_pending_request: {
-       approvalId,
-       method,
-       params,
-       chainId
-     }
-   })
+5. **eth_sendTransaction**: Aprobación + Firma ⭐ ACTUALIZADO
+   ```typescript
+   // 1. Solicitar aprobación al usuario (abre notification.html)
+   await requestUserApprovalAndSign(method, params, chainId)
    
-   // Abrir ventana de confirmación
-   const window = await chrome.windows.create({
-     url: 'notification.html',
-     type: 'popup',
-     width: 400,
-     height: 600
-   })
+   // 2. Usuario aprobó, ahora firmar en background
+   const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonic)
+   const path = `m/44'/60'/0'/0/${currentAccountIndex}`
+   const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path)
    
-   // Esperar respuesta via SIGN_RESPONSE
-   return new Promise((resolve, reject) => {
-     pendingApprovals.set(approvalId, { resolve, reject })
-   })
+   // 3. Conectar a provider y obtener fee data
+   const provider = new ethers.JsonRpcProvider(rpcUrl)
+   const signer = wallet.connect(provider)
+   const feeData = await provider.getFeeData()
+   
+   // 4. Preparar y enviar transacción (EIP-1559)
+   const txRequest = {
+     to: tx.to,
+     value: tx.value || '0x0',
+     data: tx.data || '0x',
+     maxFeePerGas: feeData.maxFeePerGas,
+     maxPriorityFeePerGas: feeData.maxPriorityFeePerGas,
+   }
+   
+   const txResponse = await signer.sendTransaction(txRequest)
+   return txResponse.hash
+   ```
+
+6. **eth_signTypedData_v4**: Aprobación + Firma EIP-712 ⭐ ACTUALIZADO
+   ```typescript
+   // 1. Solicitar aprobación al usuario
+   await requestUserApprovalAndSign(method, params, chainId)
+   
+   // 2. Usuario aprobó, ahora firmar en background
+   const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonic)
+   const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path)
+   
+   // 3. Firmar mensaje EIP-712
+   const typedData = JSON.parse(params[1])
+   const domain = typedData.domain
+   const types = { ...typedData.types }
+   delete types.EIP712Domain
+   const value = typedData.message
+   
+   const signature = await wallet.signTypedData(domain, types, value)
+   return signature
    ```
 
 **Sincronización de Eventos:**
@@ -561,7 +657,7 @@ chrome.storage.onChanged.addListener((changes) => {
 
 ---
 
-### 4. inject.js (Provider EIP-1193 - 141 líneas)
+### 5. inject.ts (Provider EIP-1193 - 175 líneas) ⭐ ACTUALIZADO
 
 **Responsabilidades:**
 - Crear objeto window.codecrypto
@@ -569,9 +665,10 @@ chrome.storage.onChanged.addListener((changes) => {
 - Comunicarse con content-script via postMessage
 - Gestionar event listeners
 - Implementar EIP-6963 (provider discovery)
+- **Compilado desde TypeScript con tipos completos** ⭐ NUEVO
 
 **Estructura:**
-```javascript
+```typescript
 (function() {
   console.log('🚀 CodeCrypto inject.js cargando...')
   
@@ -660,15 +757,16 @@ chrome.storage.onChanged.addListener((changes) => {
 
 ---
 
-### 5. content-script.js (Relay - 70 líneas)
+### 6. content-script.ts (Relay - 93 líneas) ⭐ ACTUALIZADO
 
 **Responsabilidades:**
 - Inyectar inject.js en la página
 - Relay de mensajes: página ↔ background
 - Relay de eventos: background → página
+- **Compilado desde TypeScript con tipos completos** ⭐ NUEVO
 
 **Código:**
-```javascript
+```typescript
 // Inyectar inject.js
 const script = document.createElement('script')
 script.src = chrome.runtime.getURL('inject.js')
@@ -709,50 +807,87 @@ chrome.runtime.onMessage.addListener((message) => {
 
 ---
 
-### 6. manifest.json (Configuración - 49 líneas)
+### 7. manifest.ts (Configuración - 86 líneas) ⭐ NUEVO
+
+**Archivo TypeScript que genera manifest.json automáticamente**
 
 **Configuración Chrome Extension:**
-```json
-{
-  "manifest_version": 3,
-  "name": "CodeCrypto Wallet",
-  "version": "1.0.0",
-  "description": "Wallet extension para Ethereum con soporte EIP-1193, EIP-712 y EIP-6963",
+```typescript
+// src/manifest.ts - Tipado completo con ManifestV3 interface
+interface ManifestV3 {
+  manifest_version: 3;
+  name: string;
+  version: string;
+  // ... tipos completos
+}
+
+const manifest: ManifestV3 = {
+  manifest_version: 3,
+  name: 'CodeCrypto Wallet',
+  version: '1.0.0',
+  description: 'Wallet extension para Ethereum con soporte EIP-1193, EIP-712 y EIP-6963',
   
-  "permissions": [
-    "storage",      // Para chrome.storage.local
-    "activeTab",    // Para interactuar con pestaña activa
-    "tabs",         // Para chrome.tabs.query
-    "notifications" // Para chrome.notifications
+  permissions: [
+    'storage',      // Para chrome.storage.local
+    'activeTab',    // Para interactuar con pestaña activa
+    'tabs',         // Para chrome.tabs.query
+    'notifications' // Para chrome.notifications
   ],
   
-  "host_permissions": [
-    "http://localhost:8545/*",     // Hardhat local
-    "https://rpc.sepolia.org/*"    // Sepolia testnet
+  host_permissions: [
+    'http://localhost:8545/*',     // Hardhat local
+    'https://rpc.sepolia.org/*'    // Sepolia testnet
   ],
   
-  "action": {
-    "default_popup": "index.html",
-    "default_icon": "vite.svg"
+  action: {
+    default_popup: 'index.html',
+    default_icon: { '16': 'vite.svg', '48': 'vite.svg', '128': 'vite.svg' }
   },
   
-  "background": {
-    "service_worker": "background.js"
+  background: {
+    service_worker: 'background.js',
+    type: 'module'  // ⭐ Requerido para importar ethers
   },
   
-  "content_scripts": [{
-    "matches": ["<all_urls>"],
-    "js": ["content-script.js"],
-    "run_at": "document_start",
-    "all_frames": true
+  content_scripts: [{
+    matches: ['<all_urls>'],
+    js: ['content-script.js'],
+    run_at: 'document_start',
+    all_frames: true
   }],
   
-  "web_accessible_resources": [{
-    "resources": ["inject.js"],
-    "matches": ["<all_urls>"]
+  web_accessible_resources: [{
+    resources: ['inject.js'],
+    matches: ['<all_urls>']
   }]
 }
+
+export default manifest;
 ```
+
+**Generación Automática:**
+```typescript
+// vite.config.ts - Plugin personalizado
+function manifestPlugin(): Plugin {
+  return {
+    name: 'manifest-generator',
+    closeBundle: async () => {
+      const manifestModule = await import('./src/manifest.js')
+      const manifest = manifestModule.default
+      
+      writeFileSync('dist/manifest.json', JSON.stringify(manifest, null, 2))
+      console.log('✅ manifest.json generado en dist/')
+    }
+  }
+}
+```
+
+**Ventajas:**
+- ✅ Type safety para el manifest
+- ✅ Autocompletado en IDE
+- ✅ Validación en tiempo de compilación
+- ✅ Single source of truth
+- ✅ Se genera automáticamente en `npm run build`
 
 ---
 
@@ -929,7 +1064,7 @@ test.html recibe las cuentas
 Actualiza UI: "Conectado a: 0xf39..."
 ```
 
-### Flujo 3: Envío de Transacción (Completo)
+### Flujo 3: Envío de Transacción (Completo) ⭐ ACTUALIZADO
 
 ```
 test.html: Usuario click "Enviar Transacción"
@@ -941,7 +1076,7 @@ window.codecrypto.request({
         ↓
 inject.js → postMessage → content-script.js → chrome.runtime.sendMessage
         ↓
-background.js recibe CODECRYPTO_RPC
+background.ts recibe CODECRYPTO_RPC
         ↓
 handleRPCRequest('eth_sendTransaction', params)
         ↓
@@ -972,20 +1107,37 @@ Usuario ve la ventana de confirmación
         ↓
 Usuario click "Aprobar"
         ↓
-handleApprove() ejecuta:
+handleApprove() ejecuta: ⭐ SIMPLIFICADO
+        ↓
+chrome.runtime.sendMessage({
+  type: 'SIGN_RESPONSE',
+  success: true,
+  approvalId: 1
+})
+        ↓
+window.close() (cerrar ventana de confirmación)
+        ↓
+background.ts recibe SIGN_RESPONSE
+        ↓
+handleSignResponse(approvalId, response)
+        ↓
+Resolver Promise: pending.resolve(true)
+        ↓
+handleRPCRequest continúa después de la aprobación: ⭐ FIRMA EN BACKGROUND
         ↓
 1. Leer mnemonic desde storage
-2. Derivar wallet para la cuenta actual:
-   const wallet = HDNodeWallet.fromMnemonic(mnemonic, "m/44'/60'/0'/0/0")
-3. Conectar a RPC:
-   const provider = new JsonRpcProvider('http://localhost:8545')
+2. Derivar wallet:
+   const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonic)
+   const wallet = HDNodeWallet.fromMnemonic(mnemonicObj, path)
+3. Conectar a provider:
+   const provider = new ethers.JsonRpcProvider(rpcUrl)
    const signer = wallet.connect(provider)
 4. Obtener fee data (EIP-1559):
    const feeData = await provider.getFeeData()
 5. Preparar transacción:
    const txRequest = {
-     to: params[0].to,
-     value: params[0].value,
+     to: tx.to,
+     value: tx.value,
      maxFeePerGas: feeData.maxFeePerGas,
      maxPriorityFeePerGas: feeData.maxPriorityFeePerGas
    }
@@ -993,27 +1145,6 @@ handleApprove() ejecuta:
    const txResponse = await signer.sendTransaction(txRequest)
 7. Obtener hash:
    const txHash = txResponse.hash
-        ↓
-chrome.runtime.sendMessage({
-  type: 'SIGN_RESPONSE',
-  success: true,
-  result: txHash,
-  approvalId: 1
-})
-        ↓
-window.close() (cerrar ventana de confirmación)
-        ↓
-background.js recibe SIGN_RESPONSE
-        ↓
-handleSignResponse(approvalId, response)
-        ↓
-Buscar Promise en pendingApprovals.get(1)
-        ↓
-Limpiar: chrome.storage.local.remove('codecrypto_pending_request')
-        ↓
-pending.resolve({ data: txHash, error: null })
-        ↓
-handleRPCRequest resuelve con txHash
         ↓
 sendResponse({ result: txHash, error: null })
         ↓
@@ -1029,6 +1160,11 @@ test.html recibe txHash
         ↓
 Actualiza UI: "✅ Transacción enviada: 0xABC123..."
 ```
+
+**Cambio Clave:**
+- ❌ Antes: Notification.tsx firmaba la transacción
+- ✅ Ahora: Notification.tsx solo aprueba
+- ✅ background.ts firma después de la aprobación
 
 ---
 
@@ -1140,7 +1276,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'))
 
 ## 📚 DEPENDENCIAS Y TECNOLOGÍAS
 
-### package.json
+### package.json ⭐ ACTUALIZADO
 
 ```json
 {
@@ -1150,12 +1286,22 @@ window.dispatchEvent(new Event('eip6963:requestProvider'))
     "react-dom": "^19.1.1"    // React DOM
   },
   "devDependencies": {
+    "@types/chrome": "^0.1.24",        // ⭐ Tipos de Chrome API
+    "@types/node": "^24.6.0",          // ⭐ Tipos de Node.js
     "@vitejs/plugin-react": "^5.0.4",
     "typescript": "~5.9.3",
     "vite": "^7.1.7"
+  },
+  "scripts": {
+    "build": "tsc -b && vite build"    // ⭐ Simplificado (sin copy)
   }
 }
 ```
+
+**Dependencias Clave:**
+- `@types/chrome` - Tipos TypeScript para Chrome Extension API
+- `@types/node` - Tipos para Node.js (usado en vite.config.ts)
+- `ethers` - Solo se importa en background.ts, no en popup
 
 ### Ethers.js v6 - Conceptos Clave
 
@@ -1278,14 +1424,14 @@ inject.js: Llama callbacks de eventListeners['accountsChanged']
 test.html: callback ejecuta y actualiza UI
 ```
 
-### Patrón 3: Solicitud de Firma (Nuevo con notification.html)
+### Patrón 3: Solicitud de Firma ⭐ ACTUALIZADO
 
 ```
 dApp: eth_sendTransaction
         ↓
-inject.js → content-script.js → background.js
+inject.js → content-script.js → background.ts
         ↓
-background.js:
+background.ts:
   ├─ Crear approvalId único (ej. 1)
   ├─ Guardar solicitud en storage:
   │    codecrypto_pending_request = {
@@ -1308,29 +1454,29 @@ Notification.tsx:
         ↓
 Usuario click "Aprobar"
         ↓
-handleApprove():
-  ├─ Leer mnemonic desde storage
-  ├─ Derivar wallet
-  ├─ Conectar a provider
-  ├─ Firmar y enviar transacción
-  ├─ Obtener txHash
+handleApprove(): ⭐ SOLO APRUEBA (NO FIRMA)
   ├─ chrome.runtime.sendMessage({
   │    type: 'SIGN_RESPONSE',
   │    success: true,
-  │    result: txHash,
   │    approvalId: 1
   │  })
   └─ window.close()
         ↓
-background.js: onMessage recibe SIGN_RESPONSE
+background.ts: onMessage recibe SIGN_RESPONSE
         ↓
 handleSignResponse(approvalId, response):
   ├─ Buscar Promise: pendingApprovals.get(1)
   ├─ Limpiar: chrome.storage.local.remove('codecrypto_pending_request')
   ├─ Limpiar: pendingApprovals.delete(1)
-  └─ Resolver: pending.resolve({ data: txHash })
+  └─ Resolver: pending.resolve(true)
         ↓
-handleRPCRequest resuelve con txHash
+handleRPCRequest continúa: ⭐ FIRMA EN BACKGROUND
+  ├─ Leer mnemonic desde storage
+  ├─ Derivar wallet con ethers
+  ├─ Conectar a provider
+  ├─ Obtener fee data (EIP-1559)
+  ├─ Firmar y enviar transacción
+  └─ Obtener txHash
         ↓
 sendResponse({ result: txHash })
         ↓
@@ -1340,6 +1486,12 @@ test.html recibe txHash
         ↓
 Muestra: "✅ Transacción enviada: 0xABC..."
 ```
+
+**Arquitectura Mejorada:**
+- ✅ Notification.tsx: Solo UI de aprobación (más simple)
+- ✅ background.ts: Toda la lógica crypto con ethers
+- ✅ Separación de responsabilidades clara
+- ✅ Más seguro (mnemonic solo en background)
 
 ---
 
@@ -2092,18 +2244,32 @@ const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, "m/44'/60'/0'/0/0")
 
 ---
 
-### Problema 2: "Service worker registration failed (Code 15)"
+### Problema 2: "Cannot use import statement outside a module" ⭐ ACTUALIZADO
 
 **Causa:**
-Intentar cargar ethers.js desde CDN en service worker:
+Service worker usa imports ES6 pero manifest.json no declara `"type": "module"`:
 ```javascript
-// ❌ NO FUNCIONA en service workers:
-importScripts('https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js')
+// ❌ Error si falta "type": "module" en manifest:
+import { ethers } from 'ethers'  // SyntaxError!
 ```
 
 **Solución:**
-- ✅ NO usar ethers.js en background.js
-- ✅ Delegar firma al popup/notification (que tiene ethers.js en el bundle)
+```json
+// manifest.json (generado desde src/manifest.ts)
+{
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"  // ✅ Requerido para ES6 imports
+  }
+}
+```
+
+**Arquitectura Correcta:**
+- ✅ src/background.ts importa ethers directamente
+- ✅ Vite hace bundle con ethers incluido localmente
+- ✅ NO se usa CDN (viola Content Security Policy)
+- ✅ background.js generado incluye todo el código de ethers
+- ✅ manifest.json declara "type": "module"
 
 ---
 
@@ -2313,17 +2479,42 @@ Muestra: "✅ Transacción enviada: 0xABC..."
 ### Desarrollo
 
 ```bash
-# Instalar dependencias
+# Instalar dependencias (incluye @types/chrome)
 npm install
 
 # Desarrollo (con hot reload)
 npm run dev
 
-# Build para producción
+# Build para producción ⭐ ACTUALIZADO
 npm run build
+# Esto ejecuta:
+# 1. tsc -b (compila TypeScript)
+# 2. vite build (genera bundles)
+#    - Compila src/background.ts → dist/background.js (con ethers)
+#    - Compila src/content-script.ts → dist/content-script.js
+#    - Compila src/inject.ts → dist/inject.js
+#    - Genera dist/manifest.json desde src/manifest.ts
+#    - Compila React (App, Connect, Notification)
 
 # Linter
 npm run lint
+```
+
+**Output esperado:**
+```
+dist/
+├── manifest.json          ✨ Auto-generado
+├── background.js         ✨ Compilado con ethers (~11 KB)
+├── content-script.js     ✨ Compilado (~1 KB)
+├── inject.js            ✨ Compilado (~2 KB)
+├── index.html
+├── notification.html
+├── connect.html
+└── assets/
+    ├── hdwallet-*.js     (~66 KB)
+    ├── provider-jsonrpc-*.js (~258 KB)
+    ├── App-*.js          (~194 KB)
+    └── ...
 ```
 
 ### Chrome Extension
@@ -2510,40 +2701,57 @@ Exportar/importar datos de wallet.
 
 ---
 
-## 📊 ESTADÍSTICAS DEL PROYECTO
+## 📊 ESTADÍSTICAS DEL PROYECTO ⭐ ACTUALIZADO
 
 ### Líneas de Código (Aproximadas)
 
-| Archivo | Líneas |
-|---------|--------|
-| App.tsx | 1,236 |
-| Connect.tsx | 270 | ⭐ NUEVO
-| Notification.tsx | 297 |
-| background.js | 520 |
-| inject.js | 141 |
-| content-script.js | 70 |
-| test.html | 843 |
-| App.css | 501 |
-| **TOTAL CÓDIGO** | **~3,900** |
+| Archivo | Líneas | Notas |
+|---------|--------|-------|
+| App.tsx | 654 | ⭐ Reducido (delegó crypto al background) |
+| Connect.tsx | 270 | - |
+| Notification.tsx | 297 | ⭐ Simplificado (solo aprueba) |
+| background.ts | 659 | ⭐ Aumentado (hace firma con ethers) |
+| inject.ts | 175 | ⭐ TypeScript |
+| content-script.ts | 93 | ⭐ TypeScript |
+| manifest.ts | 86 | ⭐ NUEVO (TypeScript) |
+| test.html | 843 | - |
+| App.css | 501 | - |
+| **TOTAL CÓDIGO** | **~3,600** | Más limpio y organizado |
 
-### Archivos
+### Archivos TypeScript
 
-- **Código fuente:** 17+ archivos
-- **Documentación:** 25+ archivos .md
-- **Total:** 42+ archivos
+- **App.tsx, Connect.tsx, Notification.tsx** - React componentes
+- **background.ts** - Service worker con ethers ⭐ NUEVO
+- **content-script.ts** - Content script ⭐ NUEVO
+- **inject.ts** - Inject script ⭐ NUEVO
+- **manifest.ts** - Manifest generator ⭐ NUEVO
+- **Total:** 100% TypeScript
 
-### Compilado
+### Compilado (dist/)
 
-- **Bundle principal:** ~460 KB (hdwallet)
-- **Bundle connect:** 5.1 KB ⭐ NUEVO
-- **Bundle notification:** 5.8 KB
-- **Total minificado:** ~470 KB
+- **background.js:** ~11 KB (incluye lógica de firma)
+- **content-script.js:** ~1.1 KB
+- **inject.js:** ~2 KB
+- **Bundle popup (App):** ~194 KB
+- **Bundle ethers (hdwallet):** ~66 KB
+- **Bundle ethers (provider-jsonrpc):** ~258 KB
+- **Bundle connect:** ~5.1 KB
+- **Bundle notification:** ~5.8 KB
+- **Total:** ~543 KB (optimizado con tree-shaking)
 
 ### Páginas HTML
 
 - **index.html** - Popup principal (gestión)
-- **connect.html** - Selección de cuenta ⭐ NUEVO
+- **connect.html** - Selección de cuenta
 - **notification.html** - Confirmación de firmas
+
+### Arquitectura
+
+- ✅ **100% TypeScript** (todo el código)
+- ✅ **Type-safe** (interfaces y tipos completos)
+- ✅ **Auto-generado** (manifest, scripts de extensión)
+- ✅ **Bundle optimizado** (Vite + tree-shaking)
+- ✅ **CSP compliant** (sin CDN, todo local)
 
 ---
 
@@ -2603,6 +2811,130 @@ NO directamente. Chrome Extension Manifest V3 no es totalmente compatible con Fi
 ### ¿Puedo hacer el proyecto en equipo?
 
 Consultar con el instructor. Generalmente es individual.
+
+---
+
+---
+
+## 🏗️ ARQUITECTURA ACTUALIZADA (TypeScript + Background Signing) ⭐
+
+### Cambios Clave en la Arquitectura
+
+Este proyecto ha sido actualizado con una arquitectura mejorada:
+
+#### 1. **100% TypeScript**
+- ✅ Todos los archivos de extensión en TypeScript
+- ✅ `src/background.ts` - Service worker con ethers
+- ✅ `src/content-script.ts` - Content script tipado
+- ✅ `src/inject.ts` - Inject script tipado
+- ✅ `src/manifest.ts` - Manifest con validación de tipos
+
+#### 2. **Background Script Firma Todo** (Cambio de Arquitectura)
+
+**Antes:**
+```
+Popup (App.tsx) → usa ethers directamente → firma transacciones ❌
+Notification.tsx → usa ethers directamente → firma después de aprobar ❌
+```
+
+**Ahora:**
+```
+Popup (App.tsx) → envía mensajes al background → NO usa ethers ✅
+Notification.tsx → solo aprueba/rechaza → NO firma ✅
+background.ts → recibe aprobación → firma con ethers ✅
+```
+
+**Ventajas:**
+- ✅ Cumple con Content Security Policy
+- ✅ Popup puede cerrarse sin afectar operaciones
+- ✅ Mnemonic solo accesible en background (más seguro)
+- ✅ Separación de responsabilidades clara
+- ✅ Más fácil de mantener y debuggear
+
+#### 3. **Vite Build System Completo**
+
+**vite.config.ts incluye:**
+```typescript
+{
+  input: {
+    main: './index.html',              // Popup
+    notification: './notification.html', // Confirmación
+    connect: './connect.html',          // Conexión
+    background: 'src/background.ts',    // Service worker ⭐
+    'content-script': 'src/content-script.ts', // Content script ⭐
+    inject: 'src/inject.ts',            // Inject script ⭐
+  },
+  output: {
+    entryFileNames: (chunkInfo) => {
+      // Scripts de extensión en raíz de dist/
+      if (chunkInfo.name === 'background' || 
+          chunkInfo.name === 'content-script' || 
+          chunkInfo.name === 'inject') {
+        return '[name].js'
+      }
+      // React bundles en assets/
+      return 'assets/[name]-[hash].js'
+    }
+  }
+}
+```
+
+**Plugin personalizado para manifest:**
+```typescript
+function manifestPlugin(): Plugin {
+  return {
+    name: 'manifest-generator',
+    closeBundle: async () => {
+      const manifest = await import('./src/manifest.js')
+      writeFileSync('dist/manifest.json', JSON.stringify(manifest.default, null, 2))
+    }
+  }
+}
+```
+
+#### 4. **Comunicación RPC Background ↔ Popup**
+
+**Nuevo método en background:**
+```typescript
+case 'wallet_deriveAccounts':
+  // Derivar cuentas HD con ethers
+  const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonicPhrase)
+  for (let i = 0; i < numAccounts; i++) {
+    const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path)
+    derivedAccounts.push(wallet.address)
+  }
+  return derivedAccounts
+```
+
+**Popup lo usa así:**
+```typescript
+// App.tsx - NO usa ethers, delega al background
+const derivedAccounts = await sendRPCToBackground('wallet_deriveAccounts', [mnemonic, 5])
+```
+
+#### 5. **Flujo de Firma Actualizado**
+
+**Paso 1:** dApp solicita firma (eth_sendTransaction)  
+**Paso 2:** background.ts abre notification.html  
+**Paso 3:** Usuario aprueba en notification.html  
+**Paso 4:** notification.html envía SIGN_RESPONSE con `success: true`  
+**Paso 5:** background.ts **firma la transacción con ethers** ⭐  
+**Paso 6:** background.ts retorna el hash firmado  
+
+**Clave:** La firma ocurre en el **background después** de la aprobación, no en notification.html
+
+### Ventajas de esta Arquitectura
+
+| Aspecto | Antes | Ahora |
+|---------|-------|-------|
+| **Popup** | Usa ethers directamente | Solo UI + mensajes RPC ✅ |
+| **Notification** | Firma transacciones | Solo aprueba/rechaza ✅ |
+| **Background** | Solo coordina | Firma con ethers ✅ |
+| **CSP** | Violaba reglas | 100% compliant ✅ |
+| **Seguridad** | Mnemonic en múltiples lugares | Solo en background ✅ |
+| **Mantenibilidad** | Lógica duplicada | Centralizada ✅ |
+| **Type Safety** | Parcial | 100% TypeScript ✅ |
+| **Build** | Manual copy | Auto-generado ✅ |
 
 ---
 

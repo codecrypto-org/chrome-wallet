@@ -138,11 +138,11 @@ let approvalIdCounter = 0;
 const pendingConnections = new Map();
 let connectionIdCounter = 0;
 
-// Función para solicitar aprobación Y firma del usuario (popup maneja todo)
+// Función para solicitar aprobación del usuario (el background firma después)
 async function requestUserApprovalAndSign(method: string, params: unknown[], chainId: string) {
   return new Promise((resolve, reject) => {
     const approvalId = ++approvalIdCounter;
-    console.log('🔔 Solicitando firma al popup para:', method, 'ID:', approvalId);
+    console.log('🔔 Solicitando aprobación al usuario para:', method, 'ID:', approvalId);
     
     // Guardar en pendientes
     pendingApprovals.set(approvalId, { method, params, resolve, reject });
@@ -158,8 +158,8 @@ async function requestUserApprovalAndSign(method: string, params: unknown[], cha
       iconUrl: 'vite.svg',
       title: 'CodeCrypto Wallet',
       message: method === 'eth_sendTransaction' 
-        ? '🔔 Nueva solicitud de transacción - Abre la wallet para aprobar'
-        : '🔔 Nueva solicitud de firma - Abre la wallet para aprobar',
+        ? '🔔 Solicitud de transacción - Abre la wallet para aprobar'
+        : '🔔 Solicitud de firma EIP-712 - Abre la wallet para aprobar',
       priority: 2
     }).catch(() => {
       console.log('ℹ️ Notificaciones no disponibles');
@@ -326,12 +326,11 @@ function handleConnectResponse(requestId: number, response: { success: boolean; 
   }
 }
 
-// Manejar respuesta de firma del popup
+// Manejar respuesta de aprobación del popup (sin datos de firma)
 function handleSignResponse(approvalId: number, response: { success: boolean; result?: string; error?: string }) {
-  console.log('📬 Procesando respuesta de firma para ID:', approvalId);
+  console.log('📬 Procesando respuesta de aprobación para ID:', approvalId);
   console.log('📬 Respuesta completa:', JSON.stringify(response, null, 2));
   console.log('📬 response.success:', response.success);
-  console.log('📬 response.result:', response.result);
   console.log('📬 response.error:', response.error);
   
   if (!pendingApprovals.has(approvalId)) {
@@ -351,13 +350,12 @@ function handleSignResponse(approvalId: number, response: { success: boolean; re
   chrome.action.setBadgeText({ text: remaining > 0 ? remaining.toString() : '' });
   
   if (response.success) {
-    console.log('✅ Firma exitosa, resolviendo con:', response.result);
-    const resolveData = { data: response.result, error: null };
-    console.log('✅ Objeto a resolver:', resolveData);
-    pending!.resolve(resolveData);
+    console.log('✅ Usuario aprobó la solicitud');
+    // Solo resolver sin datos - el background se encarga de firmar
+    pending!.resolve(true);
   } else {
-    console.log('❌ Firma rechazada o error:', response.error);
-    pending!.reject({ error: response.error || 'User rejected', data: null });
+    console.log('❌ Usuario rechazó la solicitud:', response.error);
+    pending!.reject(new Error(response.error || 'User rejected'));
   }
   
   // La ventana de confirmación se cierra automáticamente desde Notification.tsx
@@ -456,85 +454,123 @@ async function handleRPCRequest(method: string, params: unknown[], sender: chrom
       const address = (params[0] as string) || accounts[currentAccountIndex];
       console.log('📝 Balance para dirección:', address);
       
-      // Delegar al RPC
-      const rpcUrl = chainId === '0x7a69' 
-        ? 'http://localhost:8545' 
-        : 'https://rpc.sepolia.org';
-      
-      console.log('📝 RPC URL:', rpcUrl);
-      
       try {
-        // Fetch con timeout de 10 segundos
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        // Usar ethers.JsonRpcProvider directamente
+        const rpcUrl = chainId === '0x7a69' 
+          ? 'http://localhost:8545' 
+          : 'https://rpc.sepolia.org';
         
-        const response = await fetch(rpcUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'eth_getBalance',
-            params: [address, 'latest']
-          }),
-          signal: controller.signal
-        });
+        console.log('📝 RPC URL:', rpcUrl);
+        const provider = new ethers.JsonRpcProvider(rpcUrl);
         
-        clearTimeout(timeoutId);
+        // Obtener balance con ethers
+        const balance = await provider.getBalance(address);
+        const balanceHex = '0x' + balance.toString(16);
         
-        if (!response.ok) {
-          throw new Error(`RPC returned ${response.status}: ${response.statusText}`);
-        }
-        
-        const balanceData = await response.json();
-        
-        if (balanceData.error) {
-          console.error('❌ RPC error:', balanceData.error);
-          throw new Error(balanceData.error.message || 'RPC error');
-        }
-        
-        console.log('✅ Balance obtenido:', balanceData.result);
-        return balanceData.result;
-      } catch (error: any) {
-        if (error.name === 'AbortError') {
-          console.error('❌ Timeout obteniendo balance de', rpcUrl);
-          throw new Error(`Cannot connect to ${rpcUrl}. Make sure Hardhat is running if using localhost.`);
-        }
-        console.error('❌ Error obteniendo balance:', error);
-        throw error;
+        console.log('✅ Balance obtenido:', balanceHex);
+        return balanceHex;
+      } catch (error) {
+        const err = error as Error;
+        console.error('❌ Error obteniendo balance:', err);
+        throw new Error(`Cannot get balance: ${err.message}. Make sure Hardhat is running if using localhost.`);
       }
 
     case 'eth_sendTransaction':
-    case 'eth_signTypedData_v4':
-      console.log('📝', method, '- Delegando al popup para firma...');
+      console.log('📝 eth_sendTransaction - Solicitar aprobación y firmar');
       
       if (!mnemonic) {
         throw new Error('Wallet not configured. Please open the popup and setup your wallet.');
       }
       
-      // Solicitar aprobación Y firma al popup
-      console.log('🔔 Enviando solicitud al popup...');
+      // 1. Solicitar aprobación al usuario
+      console.log('🔔 Solicitando aprobación al usuario...');
       
       try {
-        const result = await requestUserApprovalAndSign(method, params, chainId);
-        console.log('📦 Resultado recibido:', result);
-        console.log('📦 result.error:', (result as any).error);
-        console.log('📦 result.data:', (result as any).data);
+        // Esperar aprobación del usuario (sin firma)
+        await requestUserApprovalAndSign(method, params, chainId);
+        console.log('✅ Usuario aprobó la transacción, firmando...');
         
-        if ((result as any).error) {
-          console.error('❌ Error en result:', (result as any).error);
-          throw new Error((result as any).error);
+        // 2. Firmar la transacción con ethers en el background
+        const tx = params[0] as { to: string; value?: string; data?: string; from?: string };
+        
+        // Recrear wallet desde mnemonic
+        const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonic);
+        const path = `m/44'/60'/0'/0/${currentAccountIndex}`;
+        const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path);
+        
+        // Conectar a provider
+        const rpcUrl = chainId === '0x7a69' 
+          ? 'http://localhost:8545' 
+          : 'https://rpc.sepolia.org';
+        const provider = new ethers.JsonRpcProvider(rpcUrl);
+        const signer = wallet.connect(provider);
+        
+        // Obtener fee data para EIP-1559
+        const feeData = await provider.getFeeData();
+        
+        const txRequest = {
+          to: tx.to,
+          value: tx.value || '0x0',
+          data: tx.data || '0x',
+          maxFeePerGas: feeData.maxFeePerGas,
+          maxPriorityFeePerGas: feeData.maxPriorityFeePerGas,
+        };
+        
+        console.log('📝 Enviando transacción:', txRequest);
+        const txResponse = await signer.sendTransaction(txRequest);
+        console.log('✅ Transacción enviada:', txResponse.hash);
+        
+        return txResponse.hash;
+      } catch (error) {
+        const err = error as Error;
+        console.error('❌ Error en transacción:', err);
+        throw err;
+      }
+
+    case 'eth_signTypedData_v4':
+      console.log('📝 eth_signTypedData_v4 - Solicitar aprobación y firmar EIP-712');
+      
+      if (!mnemonic) {
+        throw new Error('Wallet not configured. Please open the popup and setup your wallet.');
+      }
+      
+      // 1. Solicitar aprobación al usuario
+      console.log('🔔 Solicitando aprobación al usuario...');
+      
+      try {
+        // Esperar aprobación del usuario (sin firma)
+        await requestUserApprovalAndSign(method, params, chainId);
+        console.log('✅ Usuario aprobó la firma, firmando mensaje EIP-712...');
+        
+        // 2. Firmar el mensaje con ethers en el background
+        const signerAddress = params[0] as string;
+        const typedData = JSON.parse(params[1] as string);
+        
+        // Recrear wallet desde mnemonic
+        const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonic);
+        const path = `m/44'/60'/0'/0/${currentAccountIndex}`;
+        const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path);
+        
+        // Verificar que la dirección coincide
+        if (wallet.address.toLowerCase() !== signerAddress.toLowerCase()) {
+          throw new Error('Signer address does not match current account');
         }
         
-        if (!(result as any).data) {
-          console.warn('⚠️ result.data es null o undefined');
-        }
+        // Firmar con EIP-712
+        const domain = typedData.domain;
+        const types = { ...typedData.types };
+        delete types.EIP712Domain; // ethers v6 no necesita EIP712Domain en types
+        const value = typedData.message;
         
-        console.log('✅ Retornando resultado:', (result as any).data);
-        return (result as any).data;
-      } catch (error: any) {
-        console.error('❌ Error en requestUserApprovalAndSign:', error);
-        throw error;
+        console.log('📝 Firmando mensaje EIP-712...');
+        const signature = await wallet.signTypedData(domain, types, value);
+        console.log('✅ Mensaje firmado:', signature);
+        
+        return signature;
+      } catch (error) {
+        const err = error as Error;
+        console.error('❌ Error firmando mensaje:', err);
+        throw err;
       }
 
     case 'wallet_switchEthereumChain':
