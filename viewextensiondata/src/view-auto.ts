@@ -8,6 +8,7 @@ const execAsync = promisify(exec)
 
 // Ruta a la base de datos de la extensión
 const EXTENSION_ID = 'olpjfcpnbgdhggbdgljefhgejjhfobal'
+                      
 const DB_PATH = `/Users/joseviejo/Library/Application Support/Google/Chrome/Default/Local Extension Settings/${EXTENSION_ID}`
 
 interface ExtensionData {

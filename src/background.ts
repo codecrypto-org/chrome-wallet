@@ -1,21 +1,62 @@
+/// <reference types="chrome"/>
 // Background service worker para manejar solicitudes RPC
+import { ethers } from 'ethers';
+
+// Interfaces para mensajes
+interface RPCMessage {
+  type: 'CODECRYPTO_RPC';
+  method: string;
+  params: unknown[];
+}
+
+interface ConnectResponseMessage {
+  type: 'CONNECT_RESPONSE';
+  requestId: number;
+  success: boolean;
+  account?: string;
+  error?: string;
+}
+
+interface SignResponseMessage {
+  type: 'SIGN_RESPONSE';
+  approvalId: number;
+  success: boolean;
+  result?: string;
+  error?: string;
+}
+
+interface AccountChangedMessage {
+  type: 'ACCOUNT_CHANGED';
+  accountIndex: number;
+  account: string;
+}
+
+interface ChainChangedMessage {
+  type: 'CHAIN_CHANGED';
+  chainId: string;
+}
+
+type BackgroundMessage = RPCMessage | ConnectResponseMessage | SignResponseMessage | AccountChangedMessage | ChainChangedMessage;
+
 console.log('🚀 CodeCrypto Background Service Worker iniciado');
 
 // Manejar mensajes desde content scripts y popup
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  console.log('📨 Mensaje recibido:', message);
+chrome.runtime.onMessage.addListener((message: unknown, sender: chrome.runtime.MessageSender, sendResponse: (response?: unknown) => void) => {
+  const msg = message as BackgroundMessage;
+  console.log('📨 Mensaje recibido:', msg);
 
-  if (message.type === 'CODECRYPTO_RPC') {
+  if (msg.type === 'CODECRYPTO_RPC') {
+    const rpcMsg = msg as RPCMessage;
     const requestId = Date.now();
-    console.log(`🔵 [${requestId}] RPC Request:`, message.method);
+    console.log(`🔵 [${requestId}] RPC Request:`, rpcMsg.method);
     
-    handleRPCRequest(message.method, message.params, sender)
+    handleRPCRequest(rpcMsg.method, rpcMsg.params as string[], sender)
       .then(result => {
-        console.log(`✅ [${requestId}] RPC Success (${message.method}):`, result);
+        console.log(`✅ [${requestId}] RPC Success (${rpcMsg.method}):`, result);
         sendResponse({ result: result, error: null });
       })
-      .catch(error => {
-        console.error(`❌ [${requestId}] RPC Error (${message.method}):`, error.message);
+      .catch((error: Error) => {
+        console.error(`❌ [${requestId}] RPC Error (${rpcMsg.method}):`, error.message);
         sendResponse({ result: null, error: error.message });
       });
     
@@ -23,33 +64,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   
   // Manejar respuesta de conexión desde connect.html
-  if (message.type === 'CONNECT_RESPONSE') {
-    console.log('📬 Respuesta de conexión recibida:', message);
-    handleConnectResponse(message.requestId, message);
+  if (msg.type === 'CONNECT_RESPONSE') {
+    const connectMsg = msg as ConnectResponseMessage;
+    console.log('📬 Respuesta de conexión recibida:', connectMsg);
+    handleConnectResponse(connectMsg.requestId, connectMsg);
     sendResponse({ success: true });
     return true;
   }
   
   // Manejar respuesta de firma desde el popup (incluye resultado firmado)
-  if (message.type === 'SIGN_RESPONSE') {
-    console.log('📬 Respuesta de firma recibida:', message);
-    handleSignResponse(message.approvalId, message);
+  if (msg.type === 'SIGN_RESPONSE') {
+    const signMsg = msg as SignResponseMessage;
+    console.log('📬 Respuesta de firma recibida:', signMsg);
+    handleSignResponse(signMsg.approvalId, signMsg);
     sendResponse({ success: true });
     return true;
   }
   
   // Manejar cambio de cuenta desde el popup
-  if (message.type === 'ACCOUNT_CHANGED') {
-    console.log('🔄 Cambio de cuenta desde popup:', message);
+  if (msg.type === 'ACCOUNT_CHANGED') {
+    const accountMsg = msg as AccountChangedMessage;
+    console.log('🔄 Cambio de cuenta desde popup:', accountMsg);
     
     // Emitir evento accountsChanged a todas las pestañas
-    chrome.tabs.query({}, (tabs) => {
-      tabs.forEach(tab => {
+    chrome.tabs.query({}, (tabs: chrome.tabs.Tab[]) => {
+      tabs.forEach((tab: chrome.tabs.Tab) => {
         if (tab.id) {
           chrome.tabs.sendMessage(tab.id, {
             type: 'CODECRYPTO_EVENT',
             eventName: 'accountsChanged',
-            data: [message.account]
+            data: [accountMsg.account]
           }).catch(() => {
             // Ignorar errores si la pestaña no tiene content script
           });
@@ -62,17 +106,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   
   // Manejar cambio de red desde el popup
-  if (message.type === 'CHAIN_CHANGED') {
-    console.log('🌐 Cambio de red desde popup:', message);
+  if (msg.type === 'CHAIN_CHANGED') {
+    const chainMsg = msg as ChainChangedMessage;
+    console.log('🌐 Cambio de red desde popup:', chainMsg);
     
     // Emitir evento chainChanged a todas las pestañas
-    chrome.tabs.query({}, (tabs) => {
-      tabs.forEach(tab => {
+    chrome.tabs.query({}, (tabs: chrome.tabs.Tab[]) => {
+      tabs.forEach((tab: chrome.tabs.Tab) => {
         if (tab.id) {
           chrome.tabs.sendMessage(tab.id, {
             type: 'CODECRYPTO_EVENT',
             eventName: 'chainChanged',
-            data: message.chainId
+            data: chainMsg.chainId
           }).catch(() => {
             // Ignorar errores
           });
@@ -94,7 +139,7 @@ const pendingConnections = new Map();
 let connectionIdCounter = 0;
 
 // Función para solicitar aprobación Y firma del usuario (popup maneja todo)
-async function requestUserApprovalAndSign(method, params, chainId) {
+async function requestUserApprovalAndSign(method: string, params: unknown[], chainId: string) {
   return new Promise((resolve, reject) => {
     const approvalId = ++approvalIdCounter;
     console.log('🔔 Solicitando firma al popup para:', method, 'ID:', approvalId);
@@ -139,18 +184,21 @@ async function requestUserApprovalAndSign(method, params, chainId) {
         width: 400,
         height: 600,
         focused: true
-      }).then((window) => {
-        console.log('✅ Ventana de confirmación abierta:', window.id);
+      }).then((window: chrome.windows.Window | undefined) => {
+        console.log('✅ Ventana de confirmación abierta:', window?.id);
         
         // Guardar el ID de la ventana
-        pendingApprovals.get(approvalId).windowId = window.id;
-      }).catch((err) => {
+        const pending = pendingApprovals.get(approvalId);
+        if (pending && window) {
+          pending.windowId = window.id;
+        }
+      }).catch((err: Error) => {
         console.error('❌ No se pudo abrir ventana de confirmación:', err);
         // Limpiar solicitud pendiente
         chrome.storage.local.remove('codecrypto_pending_request');
         reject({ error: 'Failed to open confirmation window' });
       });
-    }).catch((err) => {
+    }).catch((err: Error) => {
       console.error('❌ Error guardando solicitud:', err);
       reject({ error: 'Failed to save request' });
     });
@@ -163,7 +211,7 @@ async function requestUserApprovalAndSign(method, params, chainId) {
       if (pendingApprovals.has(approvalId)) {
         console.error('⏰ Timeout para aprobación ID:', approvalId);
         const pending = pendingApprovals.get(approvalId);
-        const windowId = pending.windowId;
+        const windowId = pending?.windowId;
         pendingApprovals.delete(approvalId);
         
         // Cerrar ventana de confirmación
@@ -178,14 +226,14 @@ async function requestUserApprovalAndSign(method, params, chainId) {
         const remaining = pendingApprovals.size;
         chrome.action.setBadgeText({ text: remaining > 0 ? remaining.toString() : '' });
         
-        pending.reject({ error: 'User approval timeout after 2 minutes' });
+        reject({ error: 'User approval timeout after 2 minutes' });
       }
     }, 120000);
   });
 }
 
 // Función para solicitar conexión del usuario (página connect.html)
-async function requestUserConnection(origin, accounts, currentAccountIndex) {
+async function requestUserConnection(origin: string, accounts: string[], currentAccountIndex: number) {
   return new Promise((resolve, reject) => {
     const requestId = ++connectionIdCounter;
     console.log('🌐 Solicitando conexión al usuario, ID:', requestId);
@@ -210,20 +258,23 @@ async function requestUserConnection(origin, accounts, currentAccountIndex) {
       chrome.windows.create({
         url: 'connect.html',
         type: 'popup',
-        width: 420,
+        width: 420, 
         height: 650,
         focused: true
-      }).then((window) => {
-        console.log('✅ Ventana de conexión abierta:', window.id);
+      }).then((window: chrome.windows.Window | undefined) => {
+        console.log('✅ Ventana de conexión abierta:', window?.id);
         
         // Guardar el ID de la ventana
-        pendingConnections.get(requestId).windowId = window.id;
-      }).catch((err) => {
+        const pending = pendingConnections.get(requestId);
+        if (pending && window) {
+          pending.windowId = window.id;
+        }
+      }).catch((err: Error) => {
         console.error('❌ No se pudo abrir ventana de conexión:', err);
         chrome.storage.local.remove('codecrypto_connect_request');
         reject({ error: 'Failed to open connection window' });
       });
-    }).catch((err) => {
+    }).catch((err: Error) => {
       console.error('❌ Error guardando solicitud de conexión:', err);
       reject({ error: 'Failed to save connection request' });
     });
@@ -233,7 +284,7 @@ async function requestUserConnection(origin, accounts, currentAccountIndex) {
       if (pendingConnections.has(requestId)) {
         console.error('⏰ Timeout para conexión ID:', requestId);
         const pending = pendingConnections.get(requestId);
-        const windowId = pending.windowId;
+        const windowId = pending?.windowId;
         pendingConnections.delete(requestId);
         
         // Cerrar ventana de conexión
@@ -244,14 +295,14 @@ async function requestUserConnection(origin, accounts, currentAccountIndex) {
         // Limpiar storage
         chrome.storage.local.remove('codecrypto_connect_request');
         
-        pending.reject({ error: 'User connection timeout' });
+        reject({ error: 'User connection timeout' });
       }
     }, 60000);
   });
 }
 
 // Manejar respuesta de conexión desde connect.html
-function handleConnectResponse(requestId, response) {
+function handleConnectResponse(requestId: number, response: { success: boolean; account?: string; error?: string }) {
   console.log('📬 Procesando respuesta de conexión para ID:', requestId);
   console.log('📬 Respuesta:', response);
   
@@ -261,7 +312,6 @@ function handleConnectResponse(requestId, response) {
   }
   
   const pending = pendingConnections.get(requestId);
-  const windowId = pending.windowId;
   pendingConnections.delete(requestId);
   
   // Limpiar storage
@@ -269,15 +319,15 @@ function handleConnectResponse(requestId, response) {
   
   if (response.success) {
     console.log('✅ Usuario conectó cuenta:', response.account);
-    pending.resolve({ account: response.account, error: null });
+    pending!.resolve({ account: response.account, error: null });
   } else {
     console.log('❌ Usuario canceló conexión');
-    pending.reject({ error: response.error || 'User rejected connection', account: null });
+    pending!.reject({ error: response.error || 'User rejected connection', account: null });
   }
 }
 
 // Manejar respuesta de firma del popup
-function handleSignResponse(approvalId, response) {
+function handleSignResponse(approvalId: number, response: { success: boolean; result?: string; error?: string }) {
   console.log('📬 Procesando respuesta de firma para ID:', approvalId);
   console.log('📬 Respuesta completa:', JSON.stringify(response, null, 2));
   console.log('📬 response.success:', response.success);
@@ -291,7 +341,6 @@ function handleSignResponse(approvalId, response) {
   }
   
   const pending = pendingApprovals.get(approvalId);
-  const windowId = pending.windowId;
   pendingApprovals.delete(approvalId);
   
   // Limpiar storage de solicitud pendiente
@@ -305,10 +354,10 @@ function handleSignResponse(approvalId, response) {
     console.log('✅ Firma exitosa, resolviendo con:', response.result);
     const resolveData = { data: response.result, error: null };
     console.log('✅ Objeto a resolver:', resolveData);
-    pending.resolve(resolveData);
+    pending!.resolve(resolveData);
   } else {
     console.log('❌ Firma rechazada o error:', response.error);
-    pending.reject({ error: response.error || 'User rejected', data: null });
+    pending!.reject({ error: response.error || 'User rejected', data: null });
   }
   
   // La ventana de confirmación se cierra automáticamente desde Notification.tsx
@@ -316,7 +365,7 @@ function handleSignResponse(approvalId, response) {
 }
 
 // Manejar solicitudes RPC
-async function handleRPCRequest(method, params, sender) {
+async function handleRPCRequest(method: string, params: unknown[], sender: chrome.runtime.MessageSender) {
   console.log('🔵 Procesando RPC:', method, params);
 
   // Leer datos de storage
@@ -327,15 +376,41 @@ async function handleRPCRequest(method, params, sender) {
     'codecrypto_chain_id'
   ]);
 
-  if (!data.codecrypto_mnemonic && method !== 'eth_chainId') {
-    throw new Error('Wallet not initialized. Please open the popup and setup your wallet.');
-  }
-
-  const accounts = data.codecrypto_accounts || [];
-  const currentAccountIndex = parseInt(data.codecrypto_current_account || '0');
-  const chainId = data.codecrypto_chain_id || '0x7a69';
+  const mnemonic = data.codecrypto_mnemonic as string | undefined;
+  const accounts = (data.codecrypto_accounts as string[]) || [];
+  const currentAccountIndex = parseInt((data.codecrypto_current_account as string) || '0');
+  const chainId = (data.codecrypto_chain_id as string) || '0x7a69';
 
   switch (method) {
+    case 'wallet_deriveAccounts':
+      console.log('📝 wallet_deriveAccounts - Derivar cuentas desde mnemonic');
+      const mnemonicPhrase = params[0] as string;
+      const numAccounts = (params[1] as number) || 5;
+      
+      console.log('Mnemonic recibido (primeras 10 letras):', mnemonicPhrase.substring(0, 10) + '...');
+      console.log('Número de cuentas a derivar:', numAccounts);
+      
+      // Validar mnemonic (ethers v6)
+      const isValid = ethers.Mnemonic.isValidMnemonic(mnemonicPhrase);
+      if (!isValid) {
+        throw new Error('Invalid mnemonic phrase');
+      }
+      
+      // Crear objeto Mnemonic
+      const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonicPhrase);
+      
+      // Derivar cuentas usando HDNodeWallet (ethers v6)
+      const derivedAccounts: string[] = [];
+      for (let i = 0; i < numAccounts; i++) {
+        const path = `m/44'/60'/0'/0/${i}`;
+        const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path);
+        derivedAccounts.push(wallet.address);
+        console.log(`Cuenta ${i} (${path}): ${wallet.address}`);
+      }
+      
+      console.log('✅ Cuentas derivadas exitosamente:', derivedAccounts);
+      return derivedAccounts;
+
     case 'eth_requestAccounts':
       console.log('📝 eth_requestAccounts - Solicitud de conexión');
       console.log('📝 Cuentas disponibles:', accounts);
@@ -358,12 +433,12 @@ async function handleRPCRequest(method, params, sender) {
       
       const connectResult = await requestUserConnection(origin, accounts, currentAccountIndex);
       
-      if (connectResult.error) {
-        throw new Error(connectResult.error);
+      if ((connectResult as any).error) {
+        throw new Error((connectResult as any).error);
       }
       
-      console.log('✅ Usuario conectó cuenta:', connectResult.account);
-      return [connectResult.account];
+      console.log('✅ Usuario conectó cuenta:', (connectResult as any).account);
+      return [(connectResult as any).account];
 
     case 'eth_accounts':
       console.log('📝 eth_accounts - Cuenta actual:', currentAccountIndex);
@@ -378,7 +453,7 @@ async function handleRPCRequest(method, params, sender) {
 
     case 'eth_getBalance':
       console.log('📝 eth_getBalance');
-      const address = params[0] || accounts[currentAccountIndex];
+      const address = (params[0] as string) || accounts[currentAccountIndex];
       console.log('📝 Balance para dirección:', address);
       
       // Delegar al RPC
@@ -420,7 +495,7 @@ async function handleRPCRequest(method, params, sender) {
         
         console.log('✅ Balance obtenido:', balanceData.result);
         return balanceData.result;
-      } catch (error) {
+      } catch (error: any) {
         if (error.name === 'AbortError') {
           console.error('❌ Timeout obteniendo balance de', rpcUrl);
           throw new Error(`Cannot connect to ${rpcUrl}. Make sure Hardhat is running if using localhost.`);
@@ -433,7 +508,7 @@ async function handleRPCRequest(method, params, sender) {
     case 'eth_signTypedData_v4':
       console.log('📝', method, '- Delegando al popup para firma...');
       
-      if (!data.codecrypto_mnemonic) {
+      if (!mnemonic) {
         throw new Error('Wallet not configured. Please open the popup and setup your wallet.');
       }
       
@@ -443,34 +518,34 @@ async function handleRPCRequest(method, params, sender) {
       try {
         const result = await requestUserApprovalAndSign(method, params, chainId);
         console.log('📦 Resultado recibido:', result);
-        console.log('📦 result.error:', result.error);
-        console.log('📦 result.data:', result.data);
+        console.log('📦 result.error:', (result as any).error);
+        console.log('📦 result.data:', (result as any).data);
         
-        if (result.error) {
-          console.error('❌ Error en result:', result.error);
-          throw new Error(result.error);
+        if ((result as any).error) {
+          console.error('❌ Error en result:', (result as any).error);
+          throw new Error((result as any).error);
         }
         
-        if (!result.data) {
+        if (!(result as any).data) {
           console.warn('⚠️ result.data es null o undefined');
         }
         
-        console.log('✅ Retornando resultado:', result.data);
-        return result.data;
-      } catch (error) {
+        console.log('✅ Retornando resultado:', (result as any).data);
+        return (result as any).data;
+      } catch (error: any) {
         console.error('❌ Error en requestUserApprovalAndSign:', error);
         throw error;
       }
 
     case 'wallet_switchEthereumChain':
       console.log('📝 wallet_switchEthereumChain');
-      const newChainId = params[0]?.chainId;
+      const newChainId = (params[0] as { chainId?: string })?.chainId;
       if (newChainId) {
         await chrome.storage.local.set({ codecrypto_chain_id: newChainId });
         
         // Emitir evento chainChanged a todas las pestañas
         const tabs = await chrome.tabs.query({});
-        tabs.forEach(tab => {
+        tabs.forEach((tab: chrome.tabs.Tab) => {
           if (tab.id) {
             chrome.tabs.sendMessage(tab.id, {
               type: 'CODECRYPTO_EVENT',
@@ -493,7 +568,7 @@ async function handleRPCRequest(method, params, sender) {
 }
 
 // Escuchar cambios en storage para sincronizar estado
-chrome.storage.onChanged.addListener(async (changes, areaName) => {
+chrome.storage.onChanged.addListener(async (changes: { [key: string]: chrome.storage.StorageChange }, areaName: string) => {
   if (areaName !== 'local') return;
 
   console.log('💾 Storage cambió:', changes);
@@ -502,14 +577,14 @@ chrome.storage.onChanged.addListener(async (changes, areaName) => {
   if (changes.codecrypto_current_account) {
     const accounts = await chrome.storage.local.get('codecrypto_accounts');
     const accountIndex = parseInt(changes.codecrypto_current_account.newValue || '0');
-    const accountsList = accounts.codecrypto_accounts || [];
+    const accountsList = (accounts.codecrypto_accounts as string[]) || [];
     
     if (accountsList.length > accountIndex) {
       const newAccount = [accountsList[accountIndex]];
       
       // Emitir a todas las pestañas
       const tabs = await chrome.tabs.query({});
-      tabs.forEach(tab => {
+      tabs.forEach((tab: chrome.tabs.Tab) => {
         if (tab.id) {
           chrome.tabs.sendMessage(tab.id, {
             type: 'CODECRYPTO_EVENT',
@@ -529,7 +604,7 @@ chrome.storage.onChanged.addListener(async (changes, areaName) => {
     
     // Emitir a todas las pestañas
     const tabs = await chrome.tabs.query({});
-    tabs.forEach(tab => {
+    tabs.forEach((tab: chrome.tabs.Tab) => {
       if (tab.id) {
         chrome.tabs.sendMessage(tab.id, {
           type: 'CODECRYPTO_EVENT',

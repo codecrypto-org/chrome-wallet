@@ -28,7 +28,7 @@ Al completar este proyecto, habrás aprendido:
 
 ### 2. Criptografía y Blockchain
 - ✅ Generación de mnemonics BIP-39 (12 palabras)
-- ✅ Derivación de claves HD (BIP-44)
+- ✅ Derivación de claves HD (BIP32, BIP-44)
 - ✅ Firma de transacciones Ethereum
 - ✅ Firma de mensajes tipados (EIP-712)
 - ✅ Gestión de gas (EIP-1559)

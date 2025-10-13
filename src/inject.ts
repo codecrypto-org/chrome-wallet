@@ -5,21 +5,56 @@
   console.log('🔐 CodeCrypto Wallet: Inyectando proveedor...');
   
   // Verificar si ya existe
-  if (window.codecrypto) {
+  if ((window as any).codecrypto) {
     console.log('⚠️ CodeCrypto Wallet ya está inyectado');
     return;
   }
 
+  // Tipos para el proveedor
+  interface RequestArguments {
+    method: string;
+    params?: unknown[];
+  }
+
+  interface CodeCryptoProvider {
+    isCodeCrypto: boolean;
+    isMetaMask: boolean;
+    request: (args: RequestArguments) => Promise<unknown>;
+    on: (eventName: string, callback: (data: unknown) => void) => void;
+    removeListener: (eventName: string, callback: (data: unknown) => void) => void;
+    removeAllListeners: (eventName?: string) => void;
+  }
+
+  interface CodeCryptoRequest {
+    type: 'CODECRYPTO_REQUEST';
+    id: number;
+    method: string;
+    params: unknown[];
+  }
+
+  interface CodeCryptoResponse {
+    type: 'CODECRYPTO_RESPONSE';
+    id: number;
+    result?: unknown;
+    error?: string;
+  }
+
+  interface CodeCryptoEvent {
+    type: 'CODECRYPTO_EVENT';
+    eventName: string;
+    data: unknown;
+  }
+ 
   // Crear el proveedor EIP-1193
-  const eventListeners = {};
+  const eventListeners: { [key: string]: Array<(data: unknown) => void> } = {};
   let requestId = 0;
 
-  const codecryptoProvider = {
+  const codecryptoProvider: CodeCryptoProvider = {
     isCodeCrypto: true,
     isMetaMask: false, // Para evitar conflictos con MetaMask
     
     // Método principal EIP-1193
-    request: async function({ method, params }) {
+    request: async function({ method, params }: RequestArguments): Promise<unknown> {
       console.log('🔵 CodeCrypto RPC:', method, params);
       
       return new Promise((resolve, reject) => {
@@ -31,20 +66,22 @@
           id: id,
           method: method,
           params: params || []
-        }, '*');
+        } as CodeCryptoRequest, '*');
         
         // Escuchar respuesta
-        const responseHandler = (event) => {
+        const responseHandler = (event: MessageEvent) => {
           if (event.source !== window) return;
-          if (event.data.type !== 'CODECRYPTO_RESPONSE') return;
-          if (event.data.id !== id) return;
+          if (!event.data || event.data.type !== 'CODECRYPTO_RESPONSE') return;
+          if (event.data.id !== id) return; 
           
           window.removeEventListener('message', responseHandler);
           
-          if (event.data.error) {
-            reject(new Error(event.data.error));
+          const response = event.data as CodeCryptoResponse;
+          
+          if (response.error) {
+            reject(new Error(response.error));
           } else {
-            resolve(event.data.result);
+            resolve(response.result);
           }
         };
         
@@ -60,7 +97,7 @@
     },
     
     // Event emitter
-    on: function(eventName, callback) {
+    on: function(eventName: string, callback: (data: unknown) => void): void {
       if (!eventListeners[eventName]) {
         eventListeners[eventName] = [];
       }
@@ -68,14 +105,14 @@
       console.log('👂 Listener registrado para:', eventName);
     },
     
-    removeListener: function(eventName, callback) {
+    removeListener: function(eventName: string, callback: (data: unknown) => void): void {
       if (eventListeners[eventName]) {
         eventListeners[eventName] = eventListeners[eventName].filter(fn => fn !== callback);
       }
     },
     
     // Alias para compatibilidad
-    removeAllListeners: function(eventName) {
+    removeAllListeners: function(eventName?: string): void {
       if (eventName) {
         eventListeners[eventName] = [];
       } else {
@@ -87,21 +124,21 @@
   };
 
   // Escuchar eventos desde el content script
-  window.addEventListener('message', (event) => {
+  window.addEventListener('message', (event: MessageEvent) => {
     if (event.source !== window) return;
-    if (event.data.type === 'CODECRYPTO_EVENT') {
-      const { eventName, data } = event.data;
-      console.log('📢 Evento CodeCrypto:', eventName, data);
-      
-      if (eventListeners[eventName]) {
-        eventListeners[eventName].forEach(callback => {
-          try {
-            callback(data);
-          } catch (error) {
-            console.error('Error en listener:', error);
-          }
-        });
-      }
+    if (!event.data || event.data.type !== 'CODECRYPTO_EVENT') return;
+    
+    const { eventName, data } = event.data as CodeCryptoEvent;
+    console.log('📢 Evento CodeCrypto:', eventName, data);
+    
+    if (eventListeners[eventName]) {
+      eventListeners[eventName].forEach(callback => {
+        try {
+          callback(data);
+        } catch (error) {
+          console.error('Error en listener:', error);
+        }
+      });
     }
   });
 
