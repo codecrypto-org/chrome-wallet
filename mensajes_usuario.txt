@@ -1,0 +1,47 @@
+usando el README.md codificar sin preguntar. 
+empezamos otra vez
+cuando arranca la wallet en cargar Wallet no hace nada. poner console log para ir viendo 
+quita el bip 39 y usa ethers solo
+main-B-OPxT4J.js:52 Stack: TypeError: cannot derive root path (i.e. path starting with "m/") for a node at non-zero depth 5 (argument="path", value="m/44'/60'/0'/0/0", code=INVALID_ARGUMENT, version=6.15.0)
+    at $t (chrome-extension://olpjfcpnbgdhggbdgljefhgejjhfobal/assets/main-B-OPxT4J.js:49:39175)
+el chainid de localhost:8545 es 31337
+reset la wallet y empezar con la frase de 12 palabras
+no esta bien calculado las address con la frase. revisar el uso del mnemonic
+poder hacer transfer entre cuentas
+en el test.html Desconectado - Presiona "Conectar Wallet" para comenzar. No siguiere elegir entre wallet
+en el test.html tengo instalada la extension pero no lo detecta no me permite elegir entre las wallet que tengo. 
+selecciono una wallet en el test pero no queda seleccionada. Selecciono me aparece un conectar que desaparece
+ hay que quitar lo de cofiguracion rapida ya que la extension esta configurada. Luego para firmar se ha de usar la la wallet. La wallet codecrypto es como el metamask. Quien firma es el metamask
+no detecta la wallet codecrypto
+en la extension solo pide la frase cuando se inicie por primera vez o haga reset. Graba los datos necesarios en el storage de la extension de chrome
+en el test.html trata el window.codecrypt como el window.ethereum y olvidate del localstorage y de los proxy
+creo que no se inyecta el objeto window.codecrypto desde la extension 
+cuando se conecta el test.html a la extension necesita la cuenta por defecto comfigurada en la extension. Cuando en la extension cambiamo de cuenta en el desplegable no funciona el refresco.
+si cambio en la lista de wallet debo de cambiar la cuenta actual de la wallet
+cuando en el test se firma Error: This operation requires user approval. Please open the wallet popup. 
+hay que hacer un modal para ver lo que se firma y confirma en la wallet
+estos son errores que ya hemos tenido ❌ Error al cargar wallet: TypeError: cannot derive root path (i.e. path starting with "m/") for a node at non-zero depth 5 (argument="path", value="m/44'/60'/0'/0/0", code=INVALID_ARGUMENT, version=6.15.0)
+Stack: TypeError: cannot derive root path (i.e. path starting with "m/") for a node at non-zero depth 5 (argument="path", value="m/44'/60'/0'/0/0", code=INVALID_ARGUMENT, version=6.15.0)
+(Request timeout
+    at inject.js:56:18
+Service worker registration failed. Status code: 15
+❌ Error al cargar wallet: TypeError: cannot derive root path (i.e. path starting with "m/") for a node at non-zero depth 5 (argument="path", value="m/44'/60'/0'/0/0", code=INVALID_ARGUMENT, version=6.15.0)
+en main ❌ RPC Error: Error: No accounts available
+❌ RPC Error: Error: This operation requires user approval. Please open the wallet popup.
+estos errores estan en main
+❌ RPC Error: Error: No accounts available
+❌ RPC Error: Error: This operation requires user approval. Please open the wallet popup.
+el regreso de la firma en el test es null
+la respuesta del tx hash al hacer la enviar tx sale null aunque la tx se hace, debe de ser un problema de de manejo de la respuesta
+en el inspect 🔑 Firmando con wallet: undefined
+main-DHpjR7Ak.js:52 ❌ Error firmando: Error: Wallet not loaded
+cuando solicito firmar se deberia lenvantar el popup en la wallet automaticamente
+hay timeout de Timeout esperando respuesta para: eth_getBalance
+cuando hago una tx o firmo despues aparecen timeout de chainid y de balance. 
+installHook.js:1 ⏰ Timeout esperando respuesta para: eth_requestAccounts
+la pagina de confirmacion deberia de ser independiente del popup de la extension
+formatea mejor el json de la notificacion y centralo. No llego a ver la signature en la dapp
+centr la notificacion en la pagina
+revisa el codigo que has realizado y todos los markdown y escribe un documento que se llame tarea para estudiante que describa la construccion del proyecto, tanto la wallet como el test con todo detalle y al principio comentando que este trabajo es el que tienen que hacer
+hacer en el folder viewextensiondata un typescript para visualizar la base de datos level db que hay en la extension /Users/joseviejo/Library/Application Support/Google/Chrome/Default/Local Extension Settings/olpjfcpnbgdhggbdgljefhgejjhfobal
+leelo en modo lectura para 
