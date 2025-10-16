@@ -29,9 +29,6 @@ Al completar este proyecto, habrás aprendido:
 ### 2. Criptografía y Blockchain
 - ✅ Generación de mnemonics BIP-39 (12 palabras)
 - ✅ Derivación de claves HD (BIP32, BIP-44)
-- ✅ Firma de transacciones Ethereum
-- ✅ Firma de mensajes tipados (EIP-712)
-- ✅ Gestión de gas (EIP-1559)
 
 ### 3. Estándares Web3 (EIPs)
 - ✅ EIP-155: Replay Protection for Transactions
@@ -125,17 +122,17 @@ Al completar este proyecto, habrás aprendido:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    CHROME EXTENSION                          │
+│                    CHROME EXTENSION                         │
 ├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  ┌────────────────┐      ┌────────────────┐                │
-│  │  index.html    │      │notification.html│               │
-│  │  (Popup)       │      │ (Confirmación) │                │
+│                                                             │
+│  ┌────────────────┐      ┌────────────────┐                 │
+│  │  index.html    │      │notification y connect html│                │
+│  │  (Popup)       │      │ (Confirmación) │                 │
 │  │                │      │                │                 │
-│  │ - App.tsx      │      │ - Notification │                │
-│  │ - Solo UI      │      │ - Solo UI      │ ⭐ NO firman   │
-│  │ - Mensajes RPC │      │ - Aprueba/     │                │
-│  │ - Balance      │      │   Rechaza      │                │
+│  │ - App.tsx      │      │ - Notification │                 │
+│  │ - Solo UI      │      │ - Solo UI      │ ⭐ NO firman    │
+│  │ - Mensajes RPC │      │ - Aprueba/     │                 │
+│  │ - Balance      │      │   Rechaza      │                 │
 │  │ - Logs         │      │                │                 │
 │  └────────┬───────┘      └────────┬───────┘                │
 │           │                       │                          │
