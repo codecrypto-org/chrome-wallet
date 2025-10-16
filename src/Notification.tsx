@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { ethers } from 'ethers'
 import './App.css'
 
+// ⭐ ARQUITECTURA ACTUALIZADA:
+// - Notification.tsx: Solo aprueba/rechaza (NO firma)
+// - background.ts: Firma con ethers después de la aprobación (con EIP-1559)
+
 interface NotificationData {
   approvalId: number
   method: string
@@ -46,116 +50,35 @@ function Notification() {
   const handleApprove = async () => {
     if (!data) return
 
-    try {
-      setLoading(true)
+    console.log('✅ Usuario aprobó la solicitud')
+    console.log('📤 Enviando aprobación al background (sin firmar)...')
 
-      // Obtener wallet del storage
-      const storage = (window as any).chrome?.storage?.local
-      const result: any = await new Promise((resolve) => {
-        storage.get(['codecrypto_mnemonic', 'codecrypto_current_account'], resolve)
+    // Solo enviar aprobación al background (NO firmar aquí)
+    // El background.ts se encarga de firmar con ethers después de la aprobación
+    const chromeRuntime = (window as any).chrome?.runtime
+    if (chromeRuntime) {
+      const response = {
+        type: 'SIGN_RESPONSE',
+        success: true,
+        approvalId: data.approvalId
+      }
+      console.log('📤 Enviando aprobación al background:', response)
+      
+      chromeRuntime.sendMessage(response, () => {
+        if ((window as any).chrome?.runtime?.lastError) {
+          console.error('❌ Error enviando mensaje:', (window as any).chrome.runtime.lastError)
+        } else {
+          console.log('✅ Aprobación enviada correctamente al background')
+          console.log('ℹ️ El background firmará la transacción con EIP-1559')
+        }
+        
+        // Cerrar ventana después de enviar
+        console.log('🪟 Cerrando ventana de confirmación...')
+        setTimeout(() => window.close(), 500)
       })
-
-      const mnemonic = result.codecrypto_mnemonic
-      const accountIndex = parseInt(result.codecrypto_current_account || '0')
-
-      if (!mnemonic) {
-        throw new Error('Wallet not configured')
-      }
-
-      // Derivar wallet
-      const mnemonicObj = ethers.Mnemonic.fromPhrase(mnemonic)
-      const path = `m/44'/60'/0'/0/${accountIndex}`
-      const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, path)
-
-      let resultData: string
-
-      if (data.method === 'eth_sendTransaction') {
-        // Firmar y enviar transacción
-        const tx = data.params[0]
-        const rpcUrl = data.chainId === '0x7a69' 
-          ? 'http://localhost:8545' 
-          : 'https://rpc.sepolia.org'
-        
-        const provider = new ethers.JsonRpcProvider(rpcUrl)
-        const signer = wallet.connect(provider)
-        const feeData = await provider.getFeeData()
-
-        const txRequest = {
-          to: tx.to,
-          value: tx.value || '0x0',
-          data: tx.data || '0x',
-          maxFeePerGas: feeData.maxFeePerGas,
-          maxPriorityFeePerGas: feeData.maxPriorityFeePerGas
-        }
-
-        const txResponse = await signer.sendTransaction(txRequest)
-        resultData = txResponse.hash
-      } else if (data.method === 'eth_signTypedData_v4') {
-        // Firmar mensaje tipado
-        const typedData = JSON.parse(data.params[1] || '{}')
-        const domain = typedData.domain
-        const types = typedData.types
-        delete types.EIP712Domain
-        const value = typedData.message
-
-        resultData = await wallet.signTypedData(domain, types, value)
-      } else {
-        throw new Error('Método no soportado')
-      }
-
-      console.log('✅ Firma completada exitosamente')
-      console.log('📤 Resultado:', resultData)
-      console.log('📤 Tipo:', typeof resultData)
-      console.log('📤 Length:', resultData?.length)
-      
-      // Enviar respuesta al background
-      const chromeRuntime = (window as any).chrome?.runtime
-      if (chromeRuntime) {
-        const response = {
-          type: 'SIGN_RESPONSE',
-          success: true,
-          result: resultData,
-          approvalId: data.approvalId
-        }
-        console.log('📤 Enviando respuesta al background:', response)
-        
-        chromeRuntime.sendMessage(response, () => {
-          if ((window as any).chrome?.runtime?.lastError) {
-            console.error('❌ Error enviando mensaje:', (window as any).chrome.runtime.lastError)
-          } else {
-            console.log('✅ Mensaje enviado correctamente al background')
-          }
-          
-          // Cerrar ventana después de enviar
-          console.log('🪟 Cerrando ventana de confirmación...')
-          setTimeout(() => window.close(), 500)
-        })
-      } else {
-        console.error('❌ chrome.runtime no disponible')
-        window.close()
-      }
-    } catch (err: any) {
-      console.error('❌ Error aprobando:', err)
-      console.error('❌ Stack:', err.stack)
-      
-      // Enviar error al background
-      const chromeRuntime = (window as any).chrome?.runtime
-      if (chromeRuntime) {
-        const errorResponse = {
-          type: 'SIGN_RESPONSE',
-          success: false,
-          error: err.message,
-          approvalId: data?.approvalId
-        }
-        console.log('📤 Enviando error al background:', errorResponse)
-        
-        chromeRuntime.sendMessage(errorResponse, () => {
-          console.log('✅ Error enviado al background')
-          setTimeout(() => window.close(), 1000)
-        })
-      } else {
-        setTimeout(() => window.close(), 1000)
-      }
+    } else {
+      console.error('❌ chrome.runtime no disponible')
+      window.close()
     }
   }
 

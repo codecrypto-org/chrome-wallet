@@ -1,5 +1,13 @@
 /// <reference types="chrome"/>
 // Background service worker para manejar solicitudes RPC
+// ⭐ IMPLEMENTA EIP-1559: Fee Market Change for ETH 1.0 Chain
+// - Usa maxFeePerGas (máximo gas dispuesto a pagar)
+// - Usa maxPriorityFeePerGas (propina para mineros)
+// - Tipo de transacción 2 (EIP-1559) en lugar de legacy (tipo 0)
+// ⭐ IMPLEMENTA PERSISTENCIA DE CONEXIONES:
+// - Guarda qué sitios están autorizados (codecrypto_connected_sites)
+// - Verifica permisos antes de compartir cuentas (eth_accounts)
+// - Mantiene conexión aunque el service worker se duerma
 import { ethers } from 'ethers';
 
 // Interfaces para mensajes
@@ -302,7 +310,7 @@ async function requestUserConnection(origin: string, accounts: string[], current
 }
 
 // Manejar respuesta de conexión desde connect.html
-function handleConnectResponse(requestId: number, response: { success: boolean; account?: string; error?: string }) {
+async function handleConnectResponse(requestId: number, response: { success: boolean; account?: string; error?: string }) {
   console.log('📬 Procesando respuesta de conexión para ID:', requestId);
   console.log('📬 Respuesta:', response);
   
@@ -312,6 +320,7 @@ function handleConnectResponse(requestId: number, response: { success: boolean; 
   }
   
   const pending = pendingConnections.get(requestId);
+  const origin = pending.origin;
   pendingConnections.delete(requestId);
   
   // Limpiar storage
@@ -319,6 +328,17 @@ function handleConnectResponse(requestId: number, response: { success: boolean; 
   
   if (response.success) {
     console.log('✅ Usuario conectó cuenta:', response.account);
+    
+    // ⭐ GUARDAR SITIO EN LISTA DE CONECTADOS
+    const storage = await chrome.storage.local.get('codecrypto_connected_sites');
+    const connectedSites = (storage.codecrypto_connected_sites as Record<string, string>) || {};
+    
+    // Guardar origen con la cuenta autorizada
+    connectedSites[origin] = response.account!;
+    
+    await chrome.storage.local.set({ codecrypto_connected_sites: connectedSites });
+    console.log('💾 Sitio guardado en conectados:', origin, '→', response.account);
+    
     pending!.resolve({ account: response.account, error: null });
   } else {
     console.log('❌ Usuario canceló conexión');
@@ -380,7 +400,7 @@ async function handleRPCRequest(method: string, params: unknown[], sender: chrom
   const chainId = (data.codecrypto_chain_id as string) || '0x7a69';
 
   switch (method) {
-    case 'wallet_deriveAccounts':
+    case 'wallet_deriveAccounts': {
       console.log('📝 wallet_deriveAccounts - Derivar cuentas desde mnemonic');
       const mnemonicPhrase = params[0] as string;
       const numAccounts = (params[1] as number) || 5;
@@ -408,8 +428,9 @@ async function handleRPCRequest(method: string, params: unknown[], sender: chrom
       
       console.log('✅ Cuentas derivadas exitosamente:', derivedAccounts);
       return derivedAccounts;
+    }
 
-    case 'eth_requestAccounts':
+    case 'eth_requestAccounts': {
       console.log('📝 eth_requestAccounts - Solicitud de conexión');
       console.log('📝 Cuentas disponibles:', accounts);
       console.log('📝 Cuenta actual:', currentAccountIndex);
@@ -429,27 +450,55 @@ async function handleRPCRequest(method: string, params: unknown[], sender: chrom
       
       const origin = sender.tab?.url || sender.url || 'unknown';
       
-      const connectResult = await requestUserConnection(origin, accounts, currentAccountIndex);
+      const connectResult = await requestUserConnection(origin, accounts, currentAccountIndex) as { account?: string; error?: string };
       
-      if ((connectResult as any).error) {
-        throw new Error((connectResult as any).error);
+      if (connectResult.error) {
+        throw new Error(connectResult.error);
       }
       
-      console.log('✅ Usuario conectó cuenta:', (connectResult as any).account);
-      return [(connectResult as any).account];
+      console.log('✅ Usuario conectó cuenta:', connectResult.account);
+      return [connectResult.account];
+    }
 
-    case 'eth_accounts':
-      console.log('📝 eth_accounts - Cuenta actual:', currentAccountIndex);
-      if (accounts.length > 0 && accounts[currentAccountIndex]) {
-        return [accounts[currentAccountIndex]];
+    case 'eth_accounts': {
+      console.log('📝 eth_accounts - Verificar permisos del sitio');
+      
+      // Obtener origen del sitio que solicita
+      const origin = sender.tab?.url || sender.url || 'unknown';
+      console.log('📝 Origen solicitante:', origin);
+      
+      // Verificar si el sitio está conectado
+      const storage = await chrome.storage.local.get('codecrypto_connected_sites');
+      const connectedSites = (storage.codecrypto_connected_sites as Record<string, string>) || {};
+      
+      console.log('📝 Sitios conectados:', connectedSites);
+      
+      // Extraer dominio base del origen
+      let siteDomain = origin;
+      try {
+        const url = new URL(origin);
+        siteDomain = url.origin;
+      } catch {
+        // Si falla el parse, usar origin completo
       }
-      return [];
+      
+      if (connectedSites[siteDomain]) {
+        console.log('✅ Sitio autorizado:', siteDomain);
+        // Devolver la cuenta que el usuario autorizó para este sitio
+        return [connectedSites[siteDomain]];
+      } else {
+        console.log('⚠️ Sitio NO autorizado:', siteDomain);
+        console.log('ℹ️ El sitio debe llamar eth_requestAccounts primero');
+        // No devolver cuentas si el sitio no está autorizado
+        return [];
+      }
+    }
 
     case 'eth_chainId':
       console.log('📝 eth_chainId');
       return chainId;
 
-    case 'eth_getBalance':
+    case 'eth_getBalance': {
       console.log('📝 eth_getBalance');
       const address = (params[0] as string) || accounts[currentAccountIndex];
       console.log('📝 Balance para dirección:', address);
@@ -474,6 +523,7 @@ async function handleRPCRequest(method: string, params: unknown[], sender: chrom
         console.error('❌ Error obteniendo balance:', err);
         throw new Error(`Cannot get balance: ${err.message}. Make sure Hardhat is running if using localhost.`);
       }
+    }
 
     case 'eth_sendTransaction':
       console.log('📝 eth_sendTransaction - Solicitar aprobación y firmar');
@@ -507,18 +557,28 @@ async function handleRPCRequest(method: string, params: unknown[], sender: chrom
         
         // Obtener fee data para EIP-1559
         const feeData = await provider.getFeeData();
+        console.log('📊 Fee Data (EIP-1559):', {
+          maxFeePerGas: feeData.maxFeePerGas?.toString(),
+          maxPriorityFeePerGas: feeData.maxPriorityFeePerGas?.toString(),
+          gasPrice: feeData.gasPrice?.toString()
+        });
         
+        // Construir transacción con EIP-1559 (Type 2)
         const txRequest = {
           to: tx.to,
           value: tx.value || '0x0',
           data: tx.data || '0x',
+          // EIP-1559 fee parameters
           maxFeePerGas: feeData.maxFeePerGas,
           maxPriorityFeePerGas: feeData.maxPriorityFeePerGas,
+          // No incluir gasPrice (legacy) cuando se usa EIP-1559
+          type: 2, // Tipo 2 = EIP-1559
         };
         
-        console.log('📝 Enviando transacción:', txRequest);
+        console.log('📝 Enviando transacción EIP-1559 (Type 2):', txRequest);
         const txResponse = await signer.sendTransaction(txRequest);
-        console.log('✅ Transacción enviada:', txResponse.hash);
+        console.log('✅ Transacción EIP-1559 enviada:', txResponse.hash);
+        console.log('📊 TX Type:', txResponse.type, '(2 = EIP-1559)');
         
         return txResponse.hash;
       } catch (error) {
@@ -573,7 +633,7 @@ async function handleRPCRequest(method: string, params: unknown[], sender: chrom
         throw err;
       }
 
-    case 'wallet_switchEthereumChain':
+    case 'wallet_switchEthereumChain': {
       console.log('📝 wallet_switchEthereumChain');
       const newChainId = (params[0] as { chainId?: string })?.chainId;
       if (newChainId) {
@@ -596,6 +656,7 @@ async function handleRPCRequest(method: string, params: unknown[], sender: chrom
         return null;
       }
       throw new Error('Invalid chainId');
+    }
 
     default:
       console.warn('⚠️ Método no implementado:', method);
@@ -611,12 +672,25 @@ chrome.storage.onChanged.addListener(async (changes: { [key: string]: chrome.sto
 
   // Si cambió la cuenta actual, emitir accountsChanged
   if (changes.codecrypto_current_account) {
-    const accounts = await chrome.storage.local.get('codecrypto_accounts');
+    const storageData = await chrome.storage.local.get(['codecrypto_accounts', 'codecrypto_connected_sites']);
     const accountIndex = parseInt(changes.codecrypto_current_account.newValue || '0');
-    const accountsList = (accounts.codecrypto_accounts as string[]) || [];
+    const accountsList = (storageData.codecrypto_accounts as string[]) || [];
+    const connectedSites = (storageData.codecrypto_connected_sites as Record<string, string>) || {};
     
     if (accountsList.length > accountIndex) {
-      const newAccount = [accountsList[accountIndex]];
+      const newAccount = accountsList[accountIndex];
+      
+      // Actualizar la cuenta para todos los sitios conectados
+      const updatedSites: Record<string, string> = {};
+      Object.keys(connectedSites).forEach(site => {
+        updatedSites[site] = newAccount;
+      });
+      
+      // Guardar sitios actualizados
+      if (Object.keys(updatedSites).length > 0) {
+        await chrome.storage.local.set({ codecrypto_connected_sites: updatedSites });
+        console.log('💾 Sitios conectados actualizados con nueva cuenta:', newAccount);
+      }
       
       // Emitir a todas las pestañas
       const tabs = await chrome.tabs.query({});
@@ -625,7 +699,7 @@ chrome.storage.onChanged.addListener(async (changes: { [key: string]: chrome.sto
           chrome.tabs.sendMessage(tab.id, {
             type: 'CODECRYPTO_EVENT',
             eventName: 'accountsChanged',
-            data: newAccount
+            data: [newAccount]
           }).catch(() => {
             // Ignorar errores
           });

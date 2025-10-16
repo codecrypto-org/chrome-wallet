@@ -113,6 +113,15 @@
             transform: none;
         }
 
+        button#disconnectBtn {
+            background: #dc3545;
+        }
+
+        button#disconnectBtn:hover {
+            background: #c82333;
+            box-shadow: 0 4px 12px rgba(220, 53, 69, 0.4);
+        }
+
         input, textarea {
             width: 100%;
             padding: 0.8rem;
@@ -281,6 +290,7 @@
                 <p><strong>Chain ID:</strong> <span id="chainId">-</span></p>
             </div>
             <button id="connectBtn" style="display: none;">Conectar Wallet</button>
+            <button id="disconnectBtn" style="display: none; background: #dc3545;">🔌 Desconectar Wallet</button>
         </div>
 
         <div class="grid">
@@ -351,6 +361,7 @@
 
         // Referencias a elementos del DOM
         const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
         const sendTxBtn = document.getElementById('sendTxBtn');
         const signBtn = document.getElementById('signBtn');
         const switchLocalBtn = document.getElementById('switchLocalBtn');
@@ -492,6 +503,9 @@
                 document.getElementById('walletDetectionStatus').style.display = 'none';
                 document.getElementById('walletSelector').style.display = 'none';
                 connectBtn.style.display = 'none';
+                
+                // Mostrar botón de desconectar
+                disconnectBtn.style.display = 'inline-block';
 
                 // Habilitar botones
                 sendTxBtn.disabled = false;
@@ -537,6 +551,56 @@
             } catch (error) {
                 console.error('❌ Error conectando:', error);
                 showAlert('txResult', `Error conectando: ${error.message}`, 'error');
+            }
+        });
+
+        // Desconectar wallet
+        disconnectBtn.addEventListener('click', async () => {
+            console.log('🔌 Desconectando wallet...');
+            
+            try {
+                // Marcar como desconectado
+                walletConnected = false;
+                
+                // Resetear variables
+                provider = null;
+                currentAccount = null;
+                currentChainId = null;
+                selectedWalletKey = null;
+                
+                // Actualizar UI - Ocultar información de cuenta
+                document.getElementById('connectionStatus').className = 'status disconnected';
+                document.getElementById('connectionStatus').textContent = 'Desconectado - Presiona "Conectar Wallet" para comenzar';
+                document.getElementById('connectionStatus').style.display = 'block';
+                document.getElementById('accountInfo').style.display = 'none';
+                
+                // Ocultar botón de desconectar, mostrar selector y botón de conectar
+                disconnectBtn.style.display = 'none';
+                document.getElementById('walletDetectionStatus').style.display = 'block';
+                document.getElementById('walletSelector').style.display = 'block';
+                connectBtn.style.display = 'inline-block';
+                
+                // Deshabilitar botones de funcionalidad
+                sendTxBtn.disabled = true;
+                signBtn.disabled = true;
+                switchLocalBtn.disabled = true;
+                switchSepoliaBtn.disabled = true;
+                refreshBalanceBtn.disabled = true;
+                
+                // Limpiar campos
+                document.getElementById('accountAddress').textContent = '-';
+                document.getElementById('accountBalance').textContent = '-';
+                document.getElementById('chainId').textContent = '-';
+                
+                // Re-detectar wallets disponibles
+                setTimeout(detectAvailableWallets, 100);
+                
+                console.log('✅ Desconectado exitosamente');
+                showAlert('balanceInfo', 'Desconectado de la wallet', 'info');
+                
+            } catch (error) {
+                console.error('❌ Error desconectando:', error);
+                showAlert('txResult', `Error desconectando: ${error.message}`, 'error');
             }
         });
 
@@ -665,17 +729,21 @@
 
         // Detectar eventos EIP-6963
         window.addEventListener('eip6963:announceProvider', (event) => {
+            // Ignorar si ya estamos conectados
+            if (walletConnected) {
+                console.log('ℹ️ Ignorando evento eip6963:announceProvider - Ya conectado');
+                return;
+            }
+            
             console.log('📢 Proveedor EIP-6963 detectado:', event.detail);
             showAlert('balanceInfo', `Proveedor detectado: ${event.detail.info.name}`, 'success');
             
             // Re-detectar wallets cuando se anuncia un nuevo proveedor
-            if (!walletConnected) {
-                setTimeout(detectAvailableWallets, 100);
-            }
+            setTimeout(detectAvailableWallets, 100);
         });
 
         // Detectar wallets disponibles (como window.ethereum)
-        function detectAvailableWallets() {
+        function   detectAvailableWallets() {
             // Si ya está conectado, no hacer nada
             if (walletConnected) {
                 return true;
